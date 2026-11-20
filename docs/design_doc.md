@@ -2,12 +2,13 @@
 
 | 项目 | 内容 |
 |------|------|
-| 项目名 | TokenTally（暂定名，可改；工作目录 `H:\token totaly` 为历史名） |
-| 文档版本 | v0.1.0-design |
+| 项目名 | TokenTally（已确认；工作目录 `H:\token totaly` 为历史名，建议后续规范化） |
+| 文档版本 | v0.1.1-design |
 | 日期 | 2026-11-21 |
-| 状态 | 设计稿，待评审后实现 |
+| 状态 | 设计稿，已按确认需求更新（单 exe / WebUI / 项目分类 / 规范文档已迁移） |
 | 项目根 | `H:\token totaly`（本文所有路径相对此根，统一用 `/` 分隔） |
 | 参考来源 | DevShield `AGENTS.md`、`docs/project_guide.md`、`docs/AI工作流索引.md` 中的通用工程工作流；已按本项目目标重写，非原文照搬 |
+| 规范底稿 | `docs/规范/` 下 11 份从 DevShield 复制的规范文档，仅通用规则参考；**唯一权威仍是本文** |
 | 单一版本源 | 规划为 `src/version.py` 的 `__version__`（当前尚未创建，见 §11） |
 
 > 本文同时承担「设计文档」与「项目工程手册」两个职责。DevShield 的通用部分（交付流程、版本号、测试验收、硬性规定、打包、多会话协作）已抽出来重写为本项目规则，集中在 §8~§12；实现时**只认本文**，不要回查 DevShield 的具体条款号。
@@ -23,7 +24,7 @@
 | 目标 | 含义 | 可验证口径 |
 |------|------|-----------|
 | 简洁 | 单页、无侧边栏、无嵌套菜单；打开即见柱状图 | 首屏内可见筛选器 + 柱状图主体 |
-| 高兼容 | Windows / macOS / Linux 均可运行；核心零第三方依赖 | 仅用 Python 标准库 + 单文件 HTML，无 npm 构建 |
+| 高兼容 | Windows 优先，架构不锁死平台；解析层零第三方依赖 | 解析只用标准库；界面/打包层允许 pywebview + PyInstaller |
 | 多平台 | 一套统一数据模型接住各平台日志差异 | 新增平台只需加一个适配器文件 |
 | 实时 | 日志追加后自动反映到面板 | 增量刷新间隔 ≤ 3 秒，无需手动重开 |
 | 可信 | 费用与用量都可追溯到源文件与行 | 每条记录保留 `source_file` + `line_no` |
@@ -49,10 +50,12 @@
 | FR-05 | 显示美元费用，模型分开、平台可区分 | P0 | 已定价模型显示金额，未知显示 `—` |
 | FR-06 | 半透明浮起视觉，深色极简 | P1 | 见 §5.3 视觉规范 |
 | FR-07 | 增量实时刷新 | P1 | 追加日志后 ≤3 秒面板更新 |
-| FR-08 | 平台 / 模型筛选与导出 CSV | P2 | 筛选后汇总同步变化 |
-| NFR-01 | 核心零第三方依赖 | P0 | 仅 `json/glob/os/pathlib/http.server/csv` 等标准库 |
+| FR-08 | 平台 / 模型 / **项目**筛选与导出 CSV | P1 | 筛选后汇总同步变化 |
+| FR-09 | 按项目分类统计（从日志元数据提取） | P0 | 实测 WorkBuddy 目录名与 Codex `cwd` 均可提取 |
+| FR-10 | 单文件 exe 交付，WebUI 内嵌 | P0 | 用户只拿到 exe，不分发 .html；双击即见界面 |
+| NFR-01 | 解析层零第三方依赖 | P0 | 解析只用 `json/glob/pathlib/csv` 等标准库 |
 | NFR-02 | 全 UTF-8，中文界面 | P0 | 含中文脚本按规则编码保存 |
-| NFR-03 | 离线可运行 | P0 | 面板 HTML 内嵌数据，无外部 CDN 请求 |
+| NFR-03 | 离线可运行 | P0 | 前端资源内嵌进 exe，无外部 CDN、无独立 HTML 文件依赖 |
 
 ---
 
@@ -99,6 +102,7 @@ UsageRecord(
     date          : "YYYY-MM-DD"   # 本地日期
     platform      : "Codex" | "WorkBuddy" | ...
     model         : str
+    project       : str            # 项目分类，见 §3.5
     requests      : int            # 每条 usage 事件记 1
     uncached_in   : int
     cached_in     : int
@@ -126,6 +130,16 @@ normalize(raw) -> UsageRecord   # 转成统一记录
 
 未实测平台只提供骨架 + 注释掉的路径模板；用户可在 `config.json` 里登记自定义路径与字段名映射。面板「数据源」区显示状态徽标：`已实测` / `已配置未实测` / `未配置`。
 
+### 3.5 项目分类提取（实测可行）
+
+| 平台 | 实测证据 | 提取方式 |
+|------|----------|----------|
+| WorkBuddy | `~/.workbuddy/projects/` 下目录名为 `h-token totaly`、`h-DevShield`、`c-Users-hp-WorkBuddy-Claw` 等 | 前缀 `h-` / `c-` 表示盘符，按 `-` 切分后取业务末级作为项目名，如 `token totaly`、`DevShield` |
+| Codex | `turn_context.payload.cwd` 实测存在，样例值为 `C:\Users\hp\AppData\Local\Temp` | 取 `cwd` 末级目录作为项目名；取不到时记 `未归类` |
+| 其他平台 | 未提供项目元数据 | 统一记 `未归类`，不猜测 |
+
+归一化规则：项目名保留原始大小写，去掉盘符前缀与路径分隔符；同一项目在不同平台命名不一致时**不自动合并**，在界面里并列显示，由用户肉眼确认。
+
 ---
 
 ## 4. 总体架构
@@ -145,11 +159,11 @@ normalize(raw) -> UsageRecord   # 转成统一记录
                    └─────────┬─────────┘
                              ▼
                    ┌───────────────────┐
-                   │  aggregate        │  ← 日/周/月/全部、平台/模型分组
+                   │  aggregate        │  ← 日/周/月/全部、平台/模型/项目分组
                    └─────────┬─────────┘
                              ▼
                    ┌───────────────────┐
-                   │  render (HTML)    │  ← 内嵌 JSON，单文件、离线
+                   │ WebUI (pywebview) │  ← 资源内嵌进 exe，不交付 HTML
                    └─────────┬─────────┘
                              ▲
                    watch 增量刷新（≤3s，按 size + mtime 判断）
@@ -165,11 +179,12 @@ normalize(raw) -> UsageRecord   # 转成统一记录
 | `src/adapters/codex.py` / `workbuddy.py` / ... | 平台专属解析 |
 | `src/normalize.py` | 字段归一、去重、派生量计算 |
 | `src/pricing.py` | 加载 `pricing.json`，计算美元费用，标记未定价 |
-| `src/aggregate.py` | 时间范围过滤与分组聚合 |
-| `src/render.py` | 把聚合结果注入 HTML 模板，输出到 `usage-panel.html` |
+| `src/project.py` | 从日志路径元数据提取并归一化项目名 |
+| `src/aggregate.py` | 时间范围 / 平台 / 模型 / 项目过滤与分组聚合 |
+| `src/render.py` | 把聚合结果注入内嵌 WebUI 模板，生成 exe 运行时数据 |
 | `src/watch.py` | 增量扫描调度（按文件 size + mtime 跳过未变文件） |
 | `src/cli.py` | 命令行入口：`scan` / `watch` / `export` / `check` |
-| `templates/panel.html` | 单文件前端模板，无外部依赖 |
+| `templates/webui/` | WebUI 前端源码与构建产物，打包时内嵌进 exe |
 | `pricing.json` | 用户维护的模型单价表（USD / 1M tokens） |
 
 ### 4.2 关键实现约束
@@ -177,7 +192,9 @@ normalize(raw) -> UsageRecord   # 转成统一记录
 - 扫描在后台线程做，主线程只渲染；文件数多时按 5 次/秒节流发快照（DevShield F 组经验）。
 - 单个文件读取设大小上限（默认 200 MB），超限跳过并记 WARN，不中断全量。
 - 解析失败逐行跳过，写 `logs/parse_errors.log`，不让一条坏记录毁掉整次扫描。
-- HTML 内嵌数据用 `json.dumps(..., ensure_ascii=False)`，注意 `</script>` 转义。
+- 界面资源（`templates/webui/`）在构建时打进 exe，运行时由 pywebview 加载；**不向用户交付 .html 文件**。
+- 前端数据用 `json.dumps(..., ensure_ascii=False)` 注入，注意 `</script>` 转义。
+- 项目名提取失败不得抛异常：记 `未归类` 并写一条 WARN。
 
 ---
 
@@ -188,7 +205,8 @@ normalize(raw) -> UsageRecord   # 转成统一记录
 ```
 ┌──────────────────────────────────────────────────────────────┐
 │ TokenTally        数据源：Codex 51 · WorkBuddy 69 · 03:26    │
-│ [日] [周] [月] [全部*]    [全部平台 ▾]   [刷新]              │
+│ [日] [周] [月] [全部*] [全部平台 ▾] [全部项目 ▾] [刷新]      │
+│ 视图：[按模型*] [按项目]                                      │
 ├──────────────────────────────────────────────────────────────┤
 │                                                              │
 │  deepseek-v4.1-flash  ████████████████████████  1.23B  $8.42 │
@@ -205,7 +223,7 @@ normalize(raw) -> UsageRecord   # 转成统一记录
 ### 5.2 柱状图规格（核心）
 
 - **方向**：条形从左侧基线向右延伸；按 token 总量**降序**，第一行最大。
-- **分组**：默认按模型分行，行内用小色标区分平台；切换「按平台」时按平台分行、堆叠模型。
+- **分组**：默认按模型分行，行内用小色标区分平台；可切换「按项目」或「按平台」分行，各维度口径一致、均按用量降序。
 - **堆叠**：`缓存输入（紫） | 未缓存输入（蓝） | 输出（橙）`。因缓存占比极高（本机约 96.7%），提供「仅有效用量」开关，把缓存段收起，只看未缓存 + 输出。
 - **数值**：右侧固定两列 —— token 数（K/M/B 缩写）与 USD 费用（两位小数，等宽数字）。
 - **数量上限**：默认 Top 20，超出合并为「其他（N 项）」，防止长列表拖慢渲染。
@@ -280,7 +298,7 @@ cost = uncached_in / 1e6 * price.input
 | 单元测试 | `tests/unit/` | 适配器解析（脱敏 fixture）、去重键、日期边界、费用公式、未知模型 |
 | 集成测试 | `tests/integration/` | 真实本机日志只读扫描，断言平台被发现、记录数 > 0、总量 > 0 |
 | 回归基线 | `tests/fixtures/snapshot/` | 固定快照副本，断言总量与已知基线一致，不随实时日志漂移 |
-| 界面验收 | `tests/ui/` | 生成的 HTML 内嵌数据完整、无外部资源引用、降序与条形比例 |
+| 界面验收 | `tests/ui/` | exe 启动后 WebUI 数据完整、无外部资源引用、降序与条形比例、项目分类正确 |
 
 ### 7.2 已知回归基线（来自本机 2026-11-21 00:53 快照）
 
@@ -305,6 +323,8 @@ cost = uncached_in / 1e6 * price.input
 5. 费用计算结果与手算一致到小数点后 4 位；未知模型显示 `—` 且有提示。
 6. 全流程无网络请求；断网可运行。
 7. 只读性验证：扫描前后原始日志的 size / mtime / 内容哈希不变。
+8. 项目分类：WorkBuddy 目录名与 Codex `cwd` 能提取出非空项目名；无元数据记 `未归类` 且不报错。
+9. 单 exe 验证：发行目录只有 exe、双击可启动、界面可见柱状图、断网可用。
 
 ### 7.4 验收报告格式
 
@@ -416,6 +436,7 @@ cost = uncached_in / 1e6 * price.input
 | `docs/ISSUES.md` | BUG / UI 台账（编号 / 版本 / 类型 / 内容 / 状态） | 新问题出现时 |
 | `docs/reports/功能验收报告-v*.md` | 六段式验收报告 | 功能交付时 |
 | `docs/reports/打包记录-v*.md` | 构建时间、源码状态、产物哈希与验收 | 每次正式打包 |
+| `docs/规范/`（11 份） | 从 DevShield 复制的规范底稿：AGENTS / 文档编写规则 / 测试验收硬标准 / 逆向分析流程规范 / 打包规则 / VERSION_MAP / UI 编号方案 / 设计大纲 / 需求说明 / AI 工作流索引 / project_guide | 仅参考，不随本项目改动；权威仍是本文 |
 | `config.json` | 扫描路径、刷新间隔、Top N | 配置变化时 |
 | `pricing.json` | 模型单价（USD / 1M tokens） | 官方价变化时 |
 
@@ -444,24 +465,34 @@ cost = uncached_in / 1e6 * price.input
 
 ---
 
-## 11. 打包与发行
+## 11. 打包与发行（单 exe，唯一方案）
 
-### 11.1 方案 A（推荐，默认）
+> 已确认：**不交付独立 HTML 文件**。用户只拿到一个 `TokenTally.exe`，双击后由内嵌 WebUI 显示界面。前端构建产物在打包时打进 exe，运行时不落盘为可见的 .html。
 
-源码 zip 包：`TokenTally-v<版本>-win64.zip`，内含 `src/`、`templates/`、`config.json`、`pricing.json`、`README.md`。运行方式 `python -m tokentally`。优点：跨平台、免构建、改配置即生效。
+### 11.1 交付形态
 
-### 11.2 方案 B（Windows 单文件 exe）
+- 产物：`dist/TokenTally.exe`（单文件）+ 可选同名 zip，zip 内仍只有这一个 exe。
+- 前端：WebUI（`templates/webui/`，React/Vite 或零构建原生 JS），经 pywebview 承载；构建产物作为资源内嵌。
+- 后端：Python 解释器 + 解析层 + pywebview 一起打进 exe，用户无需安装 Python。
+- 数据：实时扫描结果保存在内存；只有用户主动「导出 CSV」才写文件。
 
-`python tools/build_exe.py --clean` → `dist/TokenTally.exe`。约束：
+### 11.2 构建流程
+
+1. 前端构建（若用 Vite）：`npm run build` → `templates/webui/dist/`；零构建方案跳过。
+2. `python tools/gen_version_info.py` 生成版本资源，与 `src/version.py` 同源。
+3. `python tools/build_exe.py --clean` → `dist/TokenTally.exe`。
+4. 版本资源校验：exe 内嵌 FileVersion 与当前版本不符即拒绝交付。
+
+### 11.3 约束与验收
 
 1. 发行目录与 zip 内**只放 exe 一个文件**；运行期数据（cache/、logs/）由 exe 运行时生成，不入库。
-2. 打包前版本资源与 `src/version.py` 同源；启动器校验 exe 内嵌 FileVersion，不符拒绝启动旧包。
-3. 单文件资源只收运行时真正读到的 `templates/panel.html` 与 `pricing.json`，禁止整目录收集。
-4. 验收：离线启动一次、版本一致、SHA256 记录、发行目录文件数 = 1。
+2. 资源只收运行时真正读到的 WebUI 构建产物与 `pricing.json`，禁止整目录收集。
+3. 验收：离线双击启动一次、窗口标题带 `vX.Y.Z`、版本一致、SHA256 记录、发行目录文件数 = 1、界面可见柱状图。
+4. 平台扩展：新增适配器必须重新打包；`pricing.json` 支持外置覆盖（放在 exe 同目录即可），改单价无需重打包。
 
-### 11.3 不入库清单
+### 11.4 不入库清单
 
-`.venv/`、`__pycache__/`、`logs/`、`cache/`、`dist/`、`build/`、生成的 `usage-panel.html`、任何原始日志副本。
+`.venv/`、`__pycache__/`、`logs/`、`cache/`、`dist/`、`build/`、`usage-panel.html`（历史原型）、任何原始日志副本。
 
 ---
 
@@ -471,7 +502,7 @@ cost = uncached_in / 1e6 * price.input
 - 提交信息格式：`feat(vX.Y.Z): ...` / `fix(vX.Y.Z): ...` / `docs(vX.Y.Z): ...`；纯文档用 `docs:` 不带版本号亦可。
 - 每版打标签 `vX.Y.Z`；一版一组提交，不同版本号不混进同一组。
 - 并行会话按 §9 F 组执行；禁止 `git add -A`。
-- 首个提交应包含：本文、`generate.py`（现有扫描脚本）、`usage-by-model.html`（现有面板原型）、`.gitignore`。
+- 已纳入版本管理：本文、`generate.py`（现有扫描脚本）、`usage-by-model.html`（历史原型，不用于发行）、`刷新用量面板.bat`、`.gitignore`、`docs/规范/`（11 份规范底稿）。
 
 ---
 
@@ -480,10 +511,10 @@ cost = uncached_in / 1e6 * price.input
 | 版本 | 主题阶段 | 内容 |
 |------|----------|------|
 | v0.1.0 | 项目初始化 | Git 仓库、本设计文档、现有原型纳入版本管理 |
-| v0.2.0 | 数据链路 | Codex / WorkBuddy 适配器、统一记录、去重、静态面板 |
-| v0.3.0 | 界面与费用 | 横向降序柱状图、半透明浮起、日/周/月/全部、pricing.json |
-| v0.4.0 | 实时与扩展 | 增量刷新、平台筛选、CSV 导出、更多适配器 |
-| v1.0.0 | 正式版 | 发行包、完整验收报告、README 与支持状态公开 |
+| v0.2.0 | 数据链路 | Codex / WorkBuddy 适配器、项目分类、统一记录、去重 |
+| v0.3.0 | 界面与费用 | 单 exe + WebUI、横向降序柱状图、半透明浮起、日/周/月/全部、pricing.json |
+| v0.4.0 | 实时与扩展 | 增量刷新、平台/项目筛选、CSV 导出、更多适配器 |
+| v1.0.0 | 正式版 | 单 exe 发行包、完整验收报告、README 与支持状态公开 |
 
 ---
 
@@ -501,5 +532,6 @@ cost = uncached_in / 1e6 * price.input
 | 多会话并行规范 | §9 F | 完整继承，禁 `git add -A` |
 | 会话收尾五项摘要 | §9 G | 完整继承 |
 | 数据正确性（静默错） | §9 B | 保留大数截断教训，新增「记录可追溯」 |
+| 全部工作规范文档（11 份） | `docs/规范/` | 已原样复制并加迁移说明；通用规则参考，专属技术条款不适用 |
 
-> DevShield 中与本项目无关的条款（YARA 规则、白名单、隔离区、进程查杀、磁盘树、弹窗拦截、论文四份同源等）**未迁移**，不要在本项目里去找对应实现。
+> DevShield 中与本项目无关的条款（YARA 规则、白名单、隔离区、进程查杀、磁盘树、弹窗拦截、论文四份同源等）虽在 `docs/规范/` 中保留原文，但**不适用于本项目**，不要去找对应实现。

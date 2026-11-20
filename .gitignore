@@ -3,6 +3,7 @@ __pycache__/
 *.pyc
 logs/
 cache/
+.workbuddy/
 dist/
 build/
 usage-panel.html

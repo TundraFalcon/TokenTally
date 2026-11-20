@@ -1,0 +1,18 @@
+{
+  "max_file_mb": 200,
+  "top_n": 20,
+  "refresh_seconds": 3,
+  "pricing_file": "pricing.json",
+  "platforms": {
+    "Codex": {
+      "root": "~/.codex/sessions",
+      "pattern": "rollout-*.jsonl",
+      "enabled": true
+    },
+    "WorkBuddy": {
+      "root": "~/.workbuddy/projects",
+      "pattern": "*.jsonl",
+      "enabled": true
+    }
+  }
+}

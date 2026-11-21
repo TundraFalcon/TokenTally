@@ -18,6 +18,10 @@ def price_of(models, model):
 
 
 def cost(row, models):
+    # 日志里若有网关回传的真实美元成本，优先采用；不用估算覆盖实测。
+    logged = float(row.get("logged_usd") or 0)
+    if logged:
+        return logged
     p = price_of(models, row["key"] if "key" in row else row.get("model"))
     if not p:
         return None

@@ -3,6 +3,11 @@ __pycache__/
 *.pyc
 logs/
 cache/
+tokentally.jsonl
+tokentally.jsonl.tmp
+*.db
+*.db-wal
+*.db-shm
 .workbuddy/
 dist/
 build/

@@ -184,6 +184,7 @@ normalize(raw) -> UsageRecord   # 转成统一记录
 | `src/project.py` | 从日志路径元数据提取并归一化项目名 |
 | `src/aggregate.py` | 时间范围 / 平台 / 模型 / 项目过滤与分组聚合 |
 | `src/live.py` | 增量扫描引擎：字节偏移、半行缓存、文件清单缓存、revision、快照聚合 |
+| `src/store_db.py` | 单文件本地库 `tokentally.jsonl`：持久化、恢复、去重、合并（原子替换写入） |
 | `src/server.py` | 本地 HTTP 服务（仅 127.0.0.1）：内嵌 HTML、`/api/snapshot`、`/api/refresh` |
 | `src/cli.py` | 命令行入口：`scan` / `check` / `web`（实时面板） |
 | `templates/webui/` | WebUI 前端源码与构建产物，打包时内嵌进 exe |
@@ -246,6 +247,13 @@ normalize(raw) -> UsageRecord   # 转成统一记录
 | 字体 | `system-ui, -apple-system, "Segoe UI", "Microsoft YaHei UI", Roboto`，无衬线 | 无 CDN 字体，离线可用 |
 
 > 实时刷新时只更新数字和已变化条形，**不做整页闪烁动画**；状态点用绿/蓝/红表达正常/有新数据/异常。
+
+### 5.3.1 精简浮窗模式（v0.4.1）
+
+- 主页面隐藏，只保留固定定位的小窗；窗内只渲染横向降序柱状图，不显示指标卡、请求流、每日趋势和筛选控件。
+- 窗体背景 `rgba(...,.58~.62)` + `backdrop-filter: blur(16px) saturate(1.4)`；不支持毛玻璃时降为半透明纯色，不影响可读性。
+- 柱体分段色保持不透明；窗体圆角 14px、柔和阴影，标题栏可拖动，位置存 `localStorage`。
+- 入口：主页面「精简窗」按钮或 `?compact=1`；浮窗内「返回主页面」恢复。沿用进入前的单位、范围与筛选条件。
 
 ### 5.4 时间范围口径
 
@@ -519,7 +527,8 @@ cost = uncached_in / 1e6 * price.input
 | v0.1.0 | 项目初始化 | Git 仓库、本设计文档、现有原型纳入版本管理 |
 | v0.2.0 | 数据链路 | Codex / WorkBuddy 适配器、项目分类、统一记录、去重 |
 | v0.3.0 | 实时界面草稿 | WebUI（本地浏览器）+ 2 秒增量扫描、横向降序堆叠柱状图、Clinical 视觉、日/周/月/全部、平台/项目筛选 |
-| v0.4.0 | 发行与扩展 | 单 exe + pywebview 封装、CSV 导出、更多平台适配器、完整验收报告 |
+| v0.4.0 | 费用与可迁移 | `$` 单位切换、实时请求消耗流、单文件本地库 `tokentally.jsonl`、幂等合并与使用迁移说明 |
+| v0.5.0 | 发行与扩展 | 单 exe + pywebview 封装、CSV 导出、更多平台适配器、完整验收报告 |
 | v1.0.0 | 正式版 | 单 exe 发行包、完整验收报告、README 与支持状态公开 |
 
 ---

@@ -3,7 +3,8 @@
 import argparse
 import sys
 
-from . import aggregate, config as cfg, discover, normalize, pricing
+from . import aggregate, config as cfg, discover, pricing
+from .live import LiveStore
 from .models import summarize
 from .version import __version__
 
@@ -29,13 +30,16 @@ def bar(value, maxv, width=34):
 def print_report(range_key="all", by="model", top=None):
     conf = cfg.get()
     top = top or conf["top_n"]
-    records, stats = normalize.collect()
+    store = LiveStore()
+    store.scan()
+    records, stats = store.records(), store.stats()
     rows = aggregate.filter_range(records, range_key)
     total = summarize(rows)
     models = pricing.load()
 
     print("TokenTally v%s" % __version__)
     print("=" * 64)
+    print("本地库：", store.db_path)
     found_files = discover.discover()
     detected = discover.status_lines(found_files)
     print("平台探测：")
@@ -76,13 +80,15 @@ def print_report(range_key="all", by="model", top=None):
 def main(argv=None):
     p = argparse.ArgumentParser(prog="tokentally")
     p.add_argument("command", nargs="?", default="scan",
-                   choices=["scan", "check", "web"])
+                   choices=["scan", "check", "web", "merge", "dbinfo"])
+    p.add_argument("file", nargs="?", help="merge 命令的源数据库路径")
     p.add_argument("--range", default="all", choices=["day", "week", "month", "all"])
     p.add_argument("--by", default="model", choices=["model", "platform", "project"])
     p.add_argument("--top", type=int, default=None)
     p.add_argument("--port", type=int, default=8765, help="WebUI 本地端口（默认 8765）")
     p.add_argument("--interval", type=float, default=None, help="扫描间隔秒数（默认取配置）")
     p.add_argument("--no-browser", action="store_true", help="启动 WebUI 但不自动打开浏览器")
+    p.add_argument("--database", default=None, help="本地聚合库路径（默认软件根目录 tokentally.jsonl）")
     args = p.parse_args(argv)
     if args.command == "check":
         print("version:", __version__)
@@ -90,7 +96,25 @@ def main(argv=None):
     if args.command == "web":
         from .server import run_web
         return run_web(port=args.port, interval=args.interval,
-                       open_browser=not args.no_browser)
+                       open_browser=not args.no_browser, db_path=args.database)
+    if args.command in ("merge", "dbinfo"):
+        from . import store_db
+        if args.command == "dbinfo":
+            info = store_db.summary(args.database)
+            print("本地库：", store_db.db_path(args.database))
+            for k in ("records", "models", "projects", "first_date", "last_date",
+                      "tokens", "credit", "logged_usd"):
+                print("  %-12s %s" % (k, info[k]))
+            return 0
+        if not args.file:
+            print("用法：python -m src.cli merge <另一台电脑的 tokentally.jsonl>")
+            return 2
+        result = store_db.merge(args.file, args.database)
+        print("源库：", result["source"])
+        print("目标：", result["target"])
+        print("源记录 %d 条，新增 %d 条，按 fingerprint 跳过 %d 条" % (
+            result["source_records"], result["added"], result["skipped"]))
+        return 0
     print_report(args.range, args.by, args.top)
     return 0
 

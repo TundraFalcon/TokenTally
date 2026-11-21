@@ -47,9 +47,21 @@ def parse_lines(path, lines, state=None, start_line=1):
         seen.add(key)
         ts = o.get("timestamp") or 0
         try:
-            d = time.strftime("%Y-%m-%d", time.localtime(float(ts) / 1000))
+            ts_sec = float(ts) / 1000
+            d = time.strftime("%Y-%m-%d", time.localtime(ts_sec))
         except Exception:
             continue
+        # rawUsage 里有官方实扣积分；opencode 网关若回传 list_cost，则是真实美元成本。
+        ru = pd.get("rawUsage") or {}
+        try:
+            credit = float(ru.get("credit") or 0)
+        except (TypeError, ValueError):
+            credit = 0.0
+        oc = ru.get("opencode") or {}
+        try:
+            logged_usd = float(oc.get("list_cost") or 0) if isinstance(oc, dict) else 0.0
+        except (TypeError, ValueError):
+            logged_usd = 0.0
         inp = int(u.get("inputTokens") or u.get("input_tokens") or 0)
         out = int(u.get("outputTokens") or u.get("output_tokens") or 0)
         cached = 0
@@ -66,6 +78,7 @@ def parse_lines(path, lines, state=None, start_line=1):
             date=d, platform=PLATFORM, model=m, project=project,
             requests=1, uncached_in=uncached, cached_in=cached, out=out,
             source_file=os.path.abspath(path), line_no=line_no, fingerprint=fp,
+            timestamp=ts_sec, credit=credit, logged_usd=logged_usd,
         ))
     return records, st
 

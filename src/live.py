@@ -14,7 +14,7 @@ import threading
 import time
 import traceback
 
-from . import adapters, aggregate, config as cfg, discover, pricing
+from . import adapters, aggregate, config as cfg, discover, pricing, store_db
 from .models import summarize
 from .version import __version__
 
@@ -29,11 +29,12 @@ FILE_LIST_TTL = 30.0
 class LiveStore:
     """增量扫描器；线程安全，供后台线程与 HTTP 线程共用。"""
 
-    def __init__(self, platforms=None, max_mb=None, interval=None):
+    def __init__(self, platforms=None, max_mb=None, interval=None, db_path=None):
         conf = cfg.get()
         self.platforms = platforms or conf["platforms"]
         self.max_mb = max_mb or conf["max_file_mb"]
         self.interval = interval or conf.get("refresh_seconds", 3)
+        self.db_path = store_db.ensure(db_path)
         self._lock = threading.RLock()
         self._files = {}
         self._files_at = 0.0
@@ -42,6 +43,10 @@ class LiveStore:
         self._states = {}         # path -> 适配器跨批状态
         self._by_file = {}        # path -> {fingerprint}
         self._records = {}        # fingerprint -> UsageRecord
+        # 历史数据从本地库恢复：即使新电脑没有原始日志，历史账仍在。
+        for rec in store_db.load_records(self.db_path):
+            self._records[rec.fingerprint] = rec
+            self._by_file.setdefault(rec.source_file, set()).add(rec.fingerprint)
         self._duplicates = 0
         self.revision = 0
         self.last_scan = 0.0
@@ -70,11 +75,14 @@ class LiveStore:
             return adapter.new_state()
 
     def _drop_file(self, path):
+        fps = self._by_file.pop(path, set())
         removed = 0
-        for fp in self._by_file.pop(path, ()):
+        for fp in fps:
             if fp in self._records:
                 del self._records[fp]
                 removed += 1
+        if removed:
+            store_db.delete_fingerprints(fps, self.db_path)
         self._offsets.pop(path, None)
         self._line_counts.pop(path, None)
         self._states.pop(path, None)
@@ -85,6 +93,7 @@ class LiveStore:
         with self._lock:
             self._ensure_files()
             added = removed = 0
+            new_records = []
             for platform, files in self._files.items():
                 adapter = ADAPTERS.get(platform)
                 if not adapter:
@@ -132,15 +141,29 @@ class LiveStore:
                             continue
                         self._records[rec.fingerprint] = rec
                         fps.add(rec.fingerprint)
+                        new_records.append(rec)
                         added += 1
                     self._offsets[path] = (size, carry)
             # 文件清单中已消失的文件，下一轮不再读；保留记录避免误删历史。
+            if new_records:
+                store_db.insert_records(new_records, self.db_path)
             self.last_scan = time.time()
             self.last_added, self.last_removed = added, removed
             if added or removed:
                 self.revision += 1
                 self.last_error = None
             return {"added": added, "removed": removed}
+
+    def reload(self):
+        """合并外部库后调用：从本地库重建内存快照，不需要重启服务。"""
+        with self._lock:
+            self._records = {r.fingerprint: r
+                             for r in store_db.load_records(self.db_path)}
+            self._by_file = {}
+            for r in self._records.values():
+                self._by_file.setdefault(r.source_file, set()).add(r.fingerprint)
+            self.revision += 1
+            return len(self._records)
 
     def records(self):
         with self._lock:
@@ -160,7 +183,8 @@ class LiveStore:
 
     # ---- 快照 -------------------------------------------------------------
     def snapshot(self, range_key="all", by="model", platform=None,
-                 project=None, top=None, effective_only=False):
+                 project=None, top=None, effective_only=False,
+                 unit="token", recent_limit=8):
         conf = cfg.get()
         top = top or conf["top_n"]
         with self._lock:
@@ -187,7 +211,13 @@ class LiveStore:
                 g["cached_in"] = 0
                 g["total"] = g["uncached_in"] + g["out"]
             groups = [g for g in groups if g["total"] > 0]
-            groups.sort(key=lambda x: x["total"], reverse=True)
+        # $ 单位时按费用降序；未定价项排到最后，不混进"其他"里冒充 0 元。
+        def metric(g):
+            if unit == "usd":
+                c = pricing.cost(g, models)
+                return c if c is not None else -1.0
+            return g["total"]
+        groups.sort(key=metric, reverse=True)
         head, tail = groups[:top], groups[top:]
         bars = []
         for g in head:
@@ -197,6 +227,8 @@ class LiveStore:
                 "uncached_in": g["uncached_in"], "cached_in": g["cached_in"],
                 "out": g["out"], "requests": g["requests"],
                 "hit_rate": g["hit_rate"], "usd": cost,
+                "credit": g.get("credit", 0.0),
+                "logged_usd": g.get("logged_usd", 0.0),
             })
         if tail:
             merged = {
@@ -207,6 +239,8 @@ class LiveStore:
                 "out": sum(g["out"] for g in tail),
                 "requests": sum(g["requests"] for g in tail),
                 "hit_rate": 0.0, "usd": None,
+                "credit": sum(g.get("credit", 0.0) for g in tail),
+                "logged_usd": sum(g.get("logged_usd", 0.0) for g in tail),
             }
             merged["hit_rate"] = (merged["cached_in"] /
                                   (merged["cached_in"] + merged["uncached_in"])
@@ -231,21 +265,39 @@ class LiveStore:
 
         projects = sorted({r.project for r in self.records()})
         platforms = sorted({r.platform for r in self.records()})
-        total_usd = None
-        if not effective_only:
-            costs = []
-            for r in rows:
-                c = pricing.cost({"key": r.model, "uncached_in": r.uncached_in,
-                                  "cached_in": r.cached_in, "out": r.out}, models)
-                if c is None:
-                    total_usd = None
-                    break
-                costs.append(c)
+        total_usd = 0.0
+        unpriced_models = 0
+        for r in rows:
+            c = pricing.cost({
+                "key": r.model, "uncached_in": r.uncached_in,
+                "cached_in": 0 if effective_only else r.cached_in,
+                "out": r.out, "logged_usd": r.logged_usd,
+            }, models)
+            if c is None:
+                unpriced_models += 1
             else:
-                total_usd = sum(costs)
+                total_usd += c
+
+        # 实时请求消耗流：最新在上，口径对齐 token-ledger 的「时间/模型/token/金额」行。
+        recent = []
+        for r in sorted(rows, key=lambda x: (x.timestamp, x.line_no), reverse=True)[:recent_limit]:
+            c = pricing.cost({
+                "key": r.model, "uncached_in": r.uncached_in,
+                "cached_in": r.cached_in, "out": r.out,
+                "logged_usd": r.logged_usd,
+            }, models)
+            recent.append({
+                "time": time.strftime("%H:%M:%S", time.localtime(r.timestamp)) if r.timestamp else "--:--:--",
+                "platform": r.platform, "model": r.model, "project": r.project,
+                "total": r.total, "uncached_in": r.uncached_in,
+                "cached_in": r.cached_in, "out": r.out,
+                "credit": r.credit, "usd": c,
+                "source_file": r.source_file, "line_no": r.line_no,
+            })
 
         return {
             "version": __version__,
+            "db_path": os.path.basename(self.db_path),
             "revision": revision,
             "generated_at": time.strftime("%H:%M:%S", time.localtime(last_scan)),
             "last_scan": last_scan,
@@ -253,16 +305,19 @@ class LiveStore:
             "last_removed": last_removed,
             "last_error": last_error,
             "interval": self.interval,
-            "range": range_key, "by": by,
+            "range": range_key, "by": by, "unit": unit,
             "effective_only": bool(effective_only),
             "platform_filter": platform or "all",
             "project_filter": project or "all",
             "total": total,
             "total_usd": total_usd,
+            "unpriced_models": unpriced_models,
+            "total_credit": total.get("credit", 0.0),
             "priced_models": len(models),
             "records": len(rows),
             "duplicates": dup,
             "bars": bars,
+            "recent": recent,
             "daily": daily,
             "projects": projects,
             "platforms": platforms,

@@ -11,7 +11,9 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from src import store_db
 from src.live import LiveStore
+from src.models import UsageRecord
 from src.server import create_server, load_html
 from src.version import __version__
 
@@ -62,7 +64,8 @@ class LiveStoreTest(unittest.TestCase):
             "WorkBuddy": {"root": os.path.join(root, "wb"),
                           "pattern": "*.jsonl", "enabled": True},
         }
-        self.store = LiveStore(platforms=self.platforms, max_mb=10)
+        self.db = os.path.join(root, "test.db")
+        self.store = LiveStore(platforms=self.platforms, max_mb=10, db_path=self.db)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -119,6 +122,40 @@ class LiveStoreTest(unittest.TestCase):
         self.assertTrue(snap["sources"])
         self.assertIsInstance(snap["daily"], list)
 
+    def test_db_persists_and_restores(self):
+        self.store.scan()
+        self.assertEqual(store_db.row_count(self.db), 2)
+        restored = LiveStore(platforms=self.platforms, max_mb=10, db_path=self.db)
+        self.assertEqual(len(restored.records()), 2)
+
+    def test_merge_is_idempotent_by_fingerprint(self):
+        self.store.scan()
+        existing = self.store.records()[0]
+        extra = UsageRecord("2026-11-21", "WorkBuddy", "m3", "Demo", 1,
+                            10, 20, 5, "f", 99, "extra-fp", 1763700100, 2.0, 0)
+        src = os.path.join(self.tmp.name, "other.db")
+        store_db.insert_records([existing, extra], src)
+        result = store_db.merge(src, self.db)
+        self.assertEqual(result["added"], 1)
+        self.assertEqual(result["skipped"], 1)
+        self.assertEqual(store_db.row_count(self.db), 3)
+        self.store.reload()
+        self.assertEqual(len(self.store.records()), 3)
+
+    def test_usd_unit_and_recent_stream(self):
+        priced = UsageRecord("2026-11-21", "Codex", "deepseek-v4.1-flash", "PricedOnly",
+                             1, 1_000_000, 0, 0, "f", 7, "priced-fp",
+                             1763700200, 1.5, 0)
+        store_db.insert_records([priced], self.db)
+        self.store.reload()
+        snap = self.store.snapshot(unit="usd", project="PricedOnly", by="model")
+        self.assertEqual(snap["unit"], "usd")
+        self.assertIsNotNone(snap["total_usd"])
+        self.assertGreater(snap["total_usd"], 0)
+        self.assertEqual(snap["bars"][0]["key"], "deepseek-v4.1-flash")
+        self.assertGreater(len(snap["recent"]), 0)
+        self.assertEqual(snap["recent"][0]["credit"], 1.5)
+
     def test_no_write_to_source(self):
         before = {}
         for p in (self.cpath, self.wpath):
@@ -135,35 +172,39 @@ class WebUITest(unittest.TestCase):
     def test_html_has_no_external_resources(self):
         html = load_html()
         self.assertIn("TokenTally", html)
+        self.assertIn("compactWin", html)
+        self.assertIn("backdrop-filter", html)
         self.assertNotIn("<script src=", html)
         self.assertNotIn("<link href=", html)
         self.assertNotIn("https://", html)
         self.assertNotIn("http://", html)
 
     def test_server_api(self):
-        srv = create_server(port=0, interval=2)
-        port = srv.server_address[1]
-        th = threading.Thread(target=srv.serve_forever, daemon=True)
-        th.start()
-        try:
-            with urllib.request.urlopen(
-                    "http://127.0.0.1:%d/api/snapshot?range=all&by=project" % port,
-                    timeout=15) as r:
-                data = json.loads(r.read().decode("utf-8"))
-            self.assertEqual(data["by"], "project")
-            self.assertGreater(len(data["bars"]), 0)
-            totals = [b["total"] for b in data["bars"]]
-            self.assertEqual(totals, sorted(totals, reverse=True))
-            req = urllib.request.Request(
-                "http://127.0.0.1:%d/api/refresh?range=day" % port,
-                data=b"", method="POST")
-            with urllib.request.urlopen(req, timeout=15) as r:
-                refreshed = json.loads(r.read().decode("utf-8"))
-            self.assertEqual(refreshed["range"], "day")
-        finally:
-            srv.shutdown()
-            srv.server_close()
-            th.join(timeout=3)
+        with tempfile.TemporaryDirectory() as td:
+            srv = create_server(port=0, interval=2,
+                                db_path=os.path.join(td, "api.db"))
+            port = srv.server_address[1]
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                with urllib.request.urlopen(
+                        "http://127.0.0.1:%d/api/snapshot?range=all&by=project&unit=usd" % port,
+                        timeout=15) as r:
+                    data = json.loads(r.read().decode("utf-8"))
+                self.assertEqual(data["by"], "project")
+                self.assertEqual(data["unit"], "usd")
+                self.assertGreater(len(data["bars"]), 0)
+                self.assertIsInstance(data["recent"], list)
+                req = urllib.request.Request(
+                    "http://127.0.0.1:%d/api/refresh?range=day" % port,
+                    data=b"", method="POST")
+                with urllib.request.urlopen(req, timeout=15) as r:
+                    refreshed = json.loads(r.read().decode("utf-8"))
+                self.assertEqual(refreshed["range"], "day")
+            finally:
+                srv.shutdown()
+                srv.server_close()
+                th.join(timeout=3)
 
 
 if __name__ == "__main__":

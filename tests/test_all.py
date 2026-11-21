@@ -61,6 +61,12 @@ class PricingTest(unittest.TestCase):
     def test_unknown_is_none(self):
         self.assertIsNone(pricing.cost({"key": "unknown", "uncached_in": 1, "cached_in": 0, "out": 0}, {}))
 
+    def test_logged_usd_wins(self):
+        models = {"m1": {"input": 99.0, "cached_input": 99.0, "output": 99.0}}
+        row = {"key": "m1", "uncached_in": 1_000_000, "cached_in": 0,
+               "out": 0, "logged_usd": 1.25}
+        self.assertAlmostEqual(pricing.cost(row, models), 1.25)
+
 
 class IntegrationTest(unittest.TestCase):
     def test_real_logs(self):

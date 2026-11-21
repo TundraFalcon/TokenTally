@@ -42,15 +42,23 @@ def _write_rows(path, rows):
     这种方式在普通磁盘上也同样安全，避免半写文件。
     """
     _ensure_parent(path)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
-        meta = {META_KEY: {"schema_version": SCHEMA_VERSION}}
-        fh.write(json.dumps(meta, ensure_ascii=False) + "\n")
-        for d in rows:
-            fh.write(json.dumps(d, ensure_ascii=False) + "\n")
-    if os.path.exists(path):
-        os.remove(path)
-    os.replace(tmp, path)
+    # 临时名必须唯一：某些挂载盘不允许重开已有文件写入，固定名会导致二次启动失败。
+    tmp = "%s.tmp.%d.%d" % (path, os.getpid(), int(time.time() * 1000))
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
+            meta = {META_KEY: {"schema_version": SCHEMA_VERSION}}
+            fh.write(json.dumps(meta, ensure_ascii=False) + "\n")
+            for d in rows:
+                fh.write(json.dumps(d, ensure_ascii=False) + "\n")
+        if os.path.exists(path):
+            os.remove(path)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
 
 
 def ensure(path=None):

@@ -3,13 +3,13 @@
 | 项目 | 内容 |
 |------|------|
 | 项目名 | TokenTally（已确认；工作目录 `H:\token totaly` 为历史名，建议后续规范化） |
-| 文档版本 | v0.1.1-design |
+| 文档版本 | v0.1.2-design |
 | 日期 | 2026-11-21 |
-| 状态 | 设计稿，已按确认需求更新（单 exe / WebUI / 项目分类 / 规范文档已迁移） |
+| 状态 | 设计稿；v0.3.0 已实现实时 WebUI 草稿，单 exe 打包仍待完成 |
 | 项目根 | `H:\token totaly`（本文所有路径相对此根，统一用 `/` 分隔） |
 | 参考来源 | DevShield `AGENTS.md`、`docs/project_guide.md`、`docs/AI工作流索引.md` 中的通用工程工作流；已按本项目目标重写，非原文照搬 |
 | 规范底稿 | `docs/规范/` 下 11 份从 DevShield 复制的规范文档，仅通用规则参考；**唯一权威仍是本文** |
-| 单一版本源 | 规划为 `src/version.py` 的 `__version__`（当前尚未创建，见 §11） |
+| 单一版本源 | `src/version.py` 的 `__version__`；CHANGELOG / devlog / 验收报告均与之同步 |
 
 > 本文同时承担「设计文档」与「项目工程手册」两个职责。DevShield 的通用部分（交付流程、版本号、测试验收、硬性规定、打包、多会话协作）已抽出来重写为本项目规则，集中在 §8~§12；实现时**只认本文**，不要回查 DevShield 的具体条款号。
 
@@ -163,11 +163,13 @@ normalize(raw) -> UsageRecord   # 转成统一记录
                    └─────────┬─────────┘
                              ▼
                    ┌───────────────────┐
-                   │ WebUI (pywebview) │  ← 资源内嵌进 exe，不交付 HTML
+                   │ live + HTTP 本地服务│ ← 127.0.0.1，内嵌 WebUI 资源
                    └─────────┬─────────┘
                              ▲
-                   watch 增量刷新（≤3s，按 size + mtime 判断）
+       2s 增量扫描：字节偏移 + 半行缓存 + 文件清单 30s 缓存，revision 变化才重绘
 ```
+
+> 当前草稿用本机浏览器承载 WebUI；最终发行仍按 §11 收进单 exe + pywebview。
 
 ### 4.1 模块清单
 
@@ -181,19 +183,20 @@ normalize(raw) -> UsageRecord   # 转成统一记录
 | `src/pricing.py` | 加载 `pricing.json`，计算美元费用，标记未定价 |
 | `src/project.py` | 从日志路径元数据提取并归一化项目名 |
 | `src/aggregate.py` | 时间范围 / 平台 / 模型 / 项目过滤与分组聚合 |
-| `src/render.py` | 把聚合结果注入内嵌 WebUI 模板，生成 exe 运行时数据 |
-| `src/watch.py` | 增量扫描调度（按文件 size + mtime 跳过未变文件） |
-| `src/cli.py` | 命令行入口：`scan` / `watch` / `export` / `check` |
+| `src/live.py` | 增量扫描引擎：字节偏移、半行缓存、文件清单缓存、revision、快照聚合 |
+| `src/server.py` | 本地 HTTP 服务（仅 127.0.0.1）：内嵌 HTML、`/api/snapshot`、`/api/refresh` |
+| `src/cli.py` | 命令行入口：`scan` / `check` / `web`（实时面板） |
 | `templates/webui/` | WebUI 前端源码与构建产物，打包时内嵌进 exe |
 | `pricing.json` | 用户维护的模型单价表（USD / 1M tokens） |
 
 ### 4.2 关键实现约束
 
-- 扫描在后台线程做，主线程只渲染；文件数多时按 5 次/秒节流发快照（DevShield F 组经验）。
+- 扫描在后台线程做，主线程只渲染；默认 2 秒一次，异常收敛到 `last_error`，不中断循环（复刻 token-ledger 的 tick 容错）。
+- 增量只读取新增字节；残留半行留到下次补齐；文件被截断时丢弃该文件旧记录并从头解析。
+- revision 只在记录新增/移除时递增；前端仅在 revision 或筛选条件变化时重绘，心跳文字单独更新。
 - 单个文件读取设大小上限（默认 200 MB），超限跳过并记 WARN，不中断全量。
-- 解析失败逐行跳过，写 `logs/parse_errors.log`，不让一条坏记录毁掉整次扫描。
-- 界面资源（`templates/webui/`）在构建时打进 exe，运行时由 pywebview 加载；**不向用户交付 .html 文件**。
-- 前端数据用 `json.dumps(..., ensure_ascii=False)` 注入，注意 `</script>` 转义。
+- 解析失败逐行跳过，不让一条坏记录毁掉整次扫描。
+- 本地服务只监听 `127.0.0.1`，HTML 内嵌且无外部资源引用；最终构建时打进 exe，**不向用户交付 .html 文件**。
 - 项目名提取失败不得抛异常：记 `未归类` 并写一条 WARN。
 
 ---
@@ -228,18 +231,21 @@ normalize(raw) -> UsageRecord   # 转成统一记录
 - **数值**：右侧固定两列 —— token 数（K/M/B 缩写）与 USD 费用（两位小数，等宽数字）。
 - **数量上限**：默认 Top 20，超出合并为「其他（N 项）」，防止长列表拖慢渲染。
 
-### 5.3 视觉规范（半透明浮起）
+### 5.3 视觉规范（Clinical 参考）
 
-| 属性 | 取值 | 兼容性与验证 |
-|------|------|--------------|
-| 行背景 | `rgba(255,255,255,0.045)` + 1px `rgba(255,255,255,0.08)` 边框 | 不依赖 `backdrop-filter` |
-| 条形 | 分段色 `rgba(165,169,236,0.72)` / `rgba(133,183,235,0.78)` / `rgba(239,159,39,0.78)` | 半透明但保证对比度 |
-| 浮起感 | `transform: translateY(-1px)` + `box-shadow: 0 4px 14px rgba(0,0,0,0.18)` | 静态阴影，无动画闪烁 |
-| 圆角 | 条形 5px，卡片 10px | 统一，不写魔法数字 |
-| 主题 | 深色底 `#14161c`，文字 `#e6e9ef`，弱化文字 `#9aa3b2` | 从现有面板沿用 |
-| 字体 | 系统无衬线栈；数字 `font-variant-numeric: tabular-nums` | 中文优先微软雅黑 |
+视觉基线来自 `C:\Users\hp\.codex\token-counter\report-all.html#style=clinical`（仅参考视觉，不复制其业务代码）：
 
-> 「浮起」用静态位移 + 阴影表达，**不用**毛玻璃或渐变动画：前者在低版本浏览器降级难看，后者在流式渲染时会闪烁。
+| 属性 | 取值 | 说明 |
+|------|------|------|
+| 页面底色 / 面板 | `--bg:#ffffff` / `--panel:#f7f8fa`，边框 `--line:#e3e6ea` | 亮色为默认，`prefers-color-scheme:dark` 自动切暗色 |
+| 文字 / 弱化文字 | `--fg:#14171a` / `--dim:#5b6570` | 暗色模式对应 `#e6e9ee` / `#9aa4b2` |
+| 分段色 | 缓存 `#93b4f5`、未缓存 `#2563eb`、输出 `#10b981` | 与 Clinical 报告一致；暗色下降低饱和度 |
+| 数据强调 | `font-variant-numeric: tabular-nums`，数字 23px / 12px 两级 | 等宽对齐，便于实时刷新时对比 |
+| 浮起感 | 行背景 `rgba(255,255,255,.72)` + `translateY(-1px)` + 静态柔和阴影 | 保留原需求的浮起感；不用毛玻璃、不用渐变动画 |
+| 圆角 / 间距 | 卡片 10px、行 8px、条形 6px；面板间距 12px | 留白优先，信息密度可调 |
+| 字体 | `system-ui, -apple-system, "Segoe UI", "Microsoft YaHei UI", Roboto`，无衬线 | 无 CDN 字体，离线可用 |
+
+> 实时刷新时只更新数字和已变化条形，**不做整页闪烁动画**；状态点用绿/蓝/红表达正常/有新数据/异常。
 
 ### 5.4 时间范围口径
 
@@ -512,8 +518,8 @@ cost = uncached_in / 1e6 * price.input
 |------|----------|------|
 | v0.1.0 | 项目初始化 | Git 仓库、本设计文档、现有原型纳入版本管理 |
 | v0.2.0 | 数据链路 | Codex / WorkBuddy 适配器、项目分类、统一记录、去重 |
-| v0.3.0 | 界面与费用 | 单 exe + WebUI、横向降序柱状图、半透明浮起、日/周/月/全部、pricing.json |
-| v0.4.0 | 实时与扩展 | 增量刷新、平台/项目筛选、CSV 导出、更多适配器 |
+| v0.3.0 | 实时界面草稿 | WebUI（本地浏览器）+ 2 秒增量扫描、横向降序堆叠柱状图、Clinical 视觉、日/周/月/全部、平台/项目筛选 |
+| v0.4.0 | 发行与扩展 | 单 exe + pywebview 封装、CSV 导出、更多平台适配器、完整验收报告 |
 | v1.0.0 | 正式版 | 单 exe 发行包、完整验收报告、README 与支持状态公开 |
 
 ---

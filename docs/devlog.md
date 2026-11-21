@@ -2,6 +2,11 @@
 
 ## 2026-11-21
 
+- v0.3.0 实时 WebUI 草稿：按 `H:\token-ledger-portable-win64\token_ledger.py` 实测复刻实时显示机制（字节偏移增量、半行缓存、清单缓存、2 秒 tick、异常隔离、有变化才重绘），视觉改用 `C:\Users\hp\.codex\token-counter\report-all.html#style=clinical` 的 Clinical 风格（亮/暗自适应、细边框面板、等宽数字、按模型分色堆叠）。
+- 实测：本机 Codex 51 文件 + WorkBuddy 70 文件，首轮增量解析 26,813 条，总量 3,785,123,930 tokens；第二次扫描新增 0 条，revision 不变；按模型 6 组，Top 5 为 deepseek-v4.1-flash 1.23B、hy4-free 1.02B、hy3 464M、hy4-flash-free 412M、glm-5.3-flash 320M。
+- WebUI 本地服务实测：`/` 返回 14,632 字节内嵌 HTML；`/api/snapshot` 正常返回 6,614 字节 JSON；`/api/refresh?range=day` 返回 458 条当日记录；无外部资源引用。
+- 测试：15 项全部通过，新增增量追加、半行缓存、截断重置、只读性、快照顺序、WebUI API 等 7 项。
+- 提交：（待回填）
 - v0.2.0 初版草稿：完成数据链路。Codex 51 个会话文件解析出 1492 条记录，WorkBuddy 69 个文件解析出约 25251 条，总量约 3.78B，命中率 97.3%。8 项测试全部通过。
 - 验收：真实日志集成测试通过，按模型 / 平台 / 项目三个维度 CLI 输出正常，日/周/月/全部范围过滤正常。
 - 提交：`d43de8e feat(v0.2.0)`

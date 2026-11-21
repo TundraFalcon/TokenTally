@@ -75,14 +75,22 @@ def print_report(range_key="all", by="model", top=None):
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="tokentally")
-    p.add_argument("command", nargs="?", default="scan", choices=["scan", "check"])
+    p.add_argument("command", nargs="?", default="scan",
+                   choices=["scan", "check", "web"])
     p.add_argument("--range", default="all", choices=["day", "week", "month", "all"])
     p.add_argument("--by", default="model", choices=["model", "platform", "project"])
     p.add_argument("--top", type=int, default=None)
+    p.add_argument("--port", type=int, default=8765, help="WebUI 本地端口（默认 8765）")
+    p.add_argument("--interval", type=float, default=None, help="扫描间隔秒数（默认取配置）")
+    p.add_argument("--no-browser", action="store_true", help="启动 WebUI 但不自动打开浏览器")
     args = p.parse_args(argv)
     if args.command == "check":
         print("version:", __version__)
         return 0
+    if args.command == "web":
+        from .server import run_web
+        return run_web(port=args.port, interval=args.interval,
+                       open_browser=not args.no_browser)
     print_report(args.range, args.by, args.top)
     return 0
 

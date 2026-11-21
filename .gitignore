@@ -5,6 +5,7 @@ logs/
 cache/
 tokentally.jsonl
 tokentally.jsonl.tmp
+tokentally.jsonl.tmp.*
 *.db
 *.db-wal
 *.db-shm

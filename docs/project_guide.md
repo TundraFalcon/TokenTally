@@ -13,7 +13,7 @@
 - 源码版本 v0.5.0，既有 Git 最新版本 v0.4.2（`d8938d5`）。工作区已有 v0.5.0 功能改动，不能视为已提交发行基线。
 - `dist/TokenTally.exe` 已存在；历史自检和窗口验证见 devlog。本次整理不重启、不重打包。
 - 本地库为 `tokentally.jsonl`，可备份与幂等合并；不修改平台原始日志。
-- 目标目录名为 `H:\TokenTally`；更名遭 Windows Access denied，当前仍在 `H:\token totaly`。以下运行命令用当前真实目录；更名成功后修改此处。
+- 项目目录已于 2026-11-21 更名为 `H:\TokenTally`；下列命令使用更名后的真实目录。
 
 ## 接手顺序
 
@@ -22,7 +22,7 @@
 ## 当前运行命令
 
 ```powershell
-Set-Location -LiteralPath 'H:\token totaly'
+Set-Location -LiteralPath 'H:\TokenTally'
 python app.py --version
 python app.py
 python -m unittest discover -s tests -p "test_*.py"

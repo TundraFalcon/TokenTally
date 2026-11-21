@@ -97,7 +97,7 @@ TokenTally 是本地优先的多 AI 平台用量与费用账本。解析层使�
 
 ## 3. Git 工作流
 
-- 仓库已于 2026-11-21 初始化于 `H:\token totaly`，当前分支以 `git branch --show-current` 为准。
+- 仓库已于 2026-11-21 初始化于 `H:\token totaly`，同日目录已更名为 `H:\TokenTally`；当前分支以 `git branch --show-current` 为准。
 - 提交信息格式：`feat(vX.Y.Z): ...` / `fix(vX.Y.Z): ...` / `docs(vX.Y.Z): ...`；纯文档用 `docs:` 不带版本号亦可。
 - 每版打标签 `vX.Y.Z`；一版一组提交，不同版本号不混进同一组。
 - 并行会话按本文件 F 组执行；禁止 `git add -A`。

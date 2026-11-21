@@ -8,11 +8,11 @@
 
 | 项目 | 内容 |
 |------|------|
-| 项目名 | TokenTally（目标文件夹名同为 TokenTally；目录更名状态见项目指南） |
+| 项目名 | TokenTally（项目文件夹已统一为 TokenTally） |
 | 文档版本 | v0.1.2-design |
 | 日期 | 2026-11-21 |
 | 状态 | 设计稿；v0.3.0 已实现实时 WebUI 草稿，单 exe 打包仍待完成 |
-| 项目根 | `H:\token totaly`（本文所有路径相对此根，统一用 `/` 分隔） |
+| 项目根 | `H:\TokenTally`（本文所有路径相对此根，统一用 `/` 分隔） |
 | 参考来源 | DevShield `AGENTS.md`、`docs/project_guide.md`、`docs/AI工作流索引.md` 中的通用工程工作流；已按本项目目标重写，非原文照搬 |
 | 工程规范 | `docs/工程规范/AGENTS.md` 为唯一硬规则源；路径与任务路由见 `docs/AI工作流索引.md`；旧底稿仅存冷归档 |
 | 单一版本源 | `src/version.py` 的 `__version__`；CHANGELOG / devlog / 验收报告均与之同步 |
@@ -322,7 +322,7 @@ cost = uncached_in / 1e6 * price.input
 - [测试验收](工程规范/测试验收硬标准.md)：测试基线与验收指标。
 - [打包规则](工程规范/打包规则.md)：单 exe 构建、运行路径与发行验收。
 - [工作流索引](AI工作流索引.md)：唯一文档地图、任务与症状路由。
-- [项目指南](project_guide.md)：当前工作区状态、目录更名进度与启动方式。
+- [项目指南](project_guide.md)：当前工作区状态、项目路径与启动方式。
 
 旧 §7～§12 已拆分；不再引用原条款编号。历史报告与规范仅作冷归档证据。
 

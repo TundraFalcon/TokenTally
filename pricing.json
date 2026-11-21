@@ -2,6 +2,19 @@
   "currency": "USD",
   "unit": "1M tokens",
   "updated": "2026-11-21",
-  "note": "单价需按各平台官方最新价填写；未填写的模型费用显示为 —，不参与汇总。",
-  "models": {}
+  "source": "Sovyron LLM API price matrix, OpenRouter column, updated 2026-11-21",
+  "source_url": "https://sovyron.com/en-ca/matrix/",
+  "note": "按公开 API 目录价估算，非实际账单；价目矩阵未列缓存输入单价，cached_input 保守按 0 计。日志若自带 list_cost 则优先采用。未列模型费用显示 --，不参与汇总。",
+  "models": {
+    "deepseek-v4.1-flash": {"input": 0.0507, "cached_input": 0, "output": 0.2028},
+    "deepseek-flash": {"input": 0.0507, "cached_input": 0, "output": 0.2028},
+    "glm-5.3-flash": {"input": 0.0399, "cached_input": 0, "output": 0.0784},
+    "gpt-5.6-sol": {"input": 4.0, "cached_input": 0, "output": 20.0},
+    "gpt-5.6-terra": {"input": 2.0, "cached_input": 0, "output": 12.0},
+    "gpt-6.1-sol": {"input": 2.0, "cached_input": 0, "output": 10.0},
+    "hy3": {"input": 0.132, "cached_input": 0, "output": 0.528},
+    "hy4-free": {"input": 0, "cached_input": 0, "output": 0},
+    "hy4-flash-free": {"input": 0, "cached_input": 0, "output": 0},
+    "custom-local:GPT-5.6-sol-00": {"input": 0, "cached_input": 0, "output": 0}
+  }
 }

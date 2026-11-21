@@ -3,13 +3,13 @@
 ## 2026-11-21
 
 - v0.4.1：精简浮窗模式。主页面 `.wrap` 在 compact 下隐藏，仅保留可拖动浮窗；窗体 `backdrop-filter: blur(16px)` + 半透明底色，柱体分段色保持不透明；拖动位置写入 localStorage。入口：主页面「精简窗」按钮或 `?compact=1`。19 项测试通过，JS 语法检查通过。
-- 提交：（待回填）
+- 提交：`b48a2f6 feat(v0.4.1)`
 - v0.4.0：$ 单位 + 实时请求消耗 + 可转移本地库。价目来源实测为 Sovyron 价格矩阵（2026-11-21 更新，OpenRouter 列），已录入 `pricing.json` 并在文件头写明来源；缓存价缺失按 0 保守处理。
 - 本地库：因 H: 盘 SQLite 关连接后重开写入报 `readonly`（DELETE/MEMORY/WAL/OFF 均实测失败），改用单文件 `tokentally.jsonl` + 临时文件原子替换；`insert/delete/merge` 全部按 fingerprint 幂等。
 - 实测真实日志：Codex 51 文件 / 1652 条，WorkBuddy 70 文件 / 25586 条，共 27,238 条、3,849,394,074 tokens、积分 3859.51；库文件约 11 MB。合并自测：同一份库合并 27,238 条全部跳过，新增 0 条。
 - $ 单位实测费用：deepseek-v4.1-flash $1.95、hy3 $5.84、gpt-5.6-sol $66.48、glm-5.3-flash $0.39；免费/本地模型显示 $0.00，未定价显示 --。
 - 新增 `docs/使用与迁移说明.md`：启动、$ 口径、转移、合并（CLI + API）、常见问题。测试 19 项全部通过。
-- 提交：（待回填）
+- 提交：`b48a2f6 feat(v0.4.1)`（与 v0.4.1 同批交付）
 - v0.3.0 实时 WebUI 草稿：按 `H:\token-ledger-portable-win64\token_ledger.py` 实测复刻实时显示机制（字节偏移增量、半行缓存、清单缓存、2 秒 tick、异常隔离、有变化才重绘），视觉改用 `C:\Users\hp\.codex\token-counter\report-all.html#style=clinical` 的 Clinical 风格（亮/暗自适应、细边框面板、等宽数字、按模型分色堆叠）。
 - 实测：本机 Codex 51 文件 + WorkBuddy 70 文件，首轮增量解析 26,813 条，总量 3,785,123,930 tokens；第二次扫描新增 0 条，revision 不变；按模型 6 组，Top 5 为 deepseek-v4.1-flash 1.23B、hy4-free 1.02B、hy3 464M、hy4-flash-free 412M、glm-5.3-flash 320M。
 - WebUI 本地服务实测：`/` 返回 14,632 字节内嵌 HTML；`/api/snapshot` 正常返回 6,614 字节 JSON；`/api/refresh?range=day` 返回 458 条当日记录；无外部资源引用。

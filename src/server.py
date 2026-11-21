@@ -45,6 +45,7 @@ class Handler(BaseHTTPRequestHandler):
             project=get("project", "all"),
             top=int(top) if top else None,
             effective_only=get("effective", "0") == "1",
+            unit=get("unit", "token"),
         )
 
     def do_GET(self):
@@ -61,16 +62,36 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, "not found", "text/plain; charset=utf-8")
 
     def do_POST(self):
-        if urlparse(self.path).path != "/api/refresh":
-            self._send(404, "not found", "text/plain; charset=utf-8")
+        path = urlparse(self.path).path
+        if path == "/api/refresh":
+            self.server.store.scan()
+            self._send(200, json.dumps(self._snapshot(), ensure_ascii=False),
+                       "application/json; charset=utf-8")
             return
-        self.server.store.scan()
-        self._send(200, json.dumps(self._snapshot(), ensure_ascii=False),
-                   "application/json; charset=utf-8")
+        if path == "/api/reload":
+            self.server.store.reload()
+            self._send(200, json.dumps(self._snapshot(), ensure_ascii=False),
+                       "application/json; charset=utf-8")
+            return
+        if path == "/api/merge":
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                body = json.loads(self.rfile.read(n).decode("utf-8"))
+                from . import store_db
+                result = store_db.merge(body["source"], self.server.store.db_path)
+                self.server.store.reload()
+                result["snapshot"] = self._snapshot()
+                self._send(200, json.dumps(result, ensure_ascii=False),
+                           "application/json; charset=utf-8")
+            except Exception as e:
+                self._send(400, json.dumps({"error": str(e)}, ensure_ascii=False),
+                           "application/json; charset=utf-8")
+            return
+        self._send(404, "not found", "text/plain; charset=utf-8")
 
 
-def create_server(host="127.0.0.1", port=8765, interval=None):
-    store = LiveStore(interval=interval)
+def create_server(host="127.0.0.1", port=8765, interval=None, db_path=None):
+    store = LiveStore(interval=interval, db_path=db_path)
     store.scan()
     scanner = ScannerThread(store, interval=interval)
     server = ThreadingHTTPServer((host, port), Handler)
@@ -80,8 +101,8 @@ def create_server(host="127.0.0.1", port=8765, interval=None):
     return server
 
 
-def run_web(host="127.0.0.1", port=8765, interval=None, open_browser=True):
-    server = create_server(host, port, interval)
+def run_web(host="127.0.0.1", port=8765, interval=None, open_browser=True, db_path=None):
+    server = create_server(host, port, interval, db_path)
     server.scanner.start()
     url = "http://%s:%d/" % (host, port)
     print("TokenTally v%s 实时面板已启动：%s" % (__version__, url))

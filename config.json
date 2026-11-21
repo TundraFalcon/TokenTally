@@ -3,6 +3,7 @@
   "top_n": 20,
   "refresh_seconds": 2,
   "pricing_file": "pricing.json",
+  "local_store": "tokentally.jsonl",
   "platforms": {
     "Codex": {
       "root": "~/.codex/sessions",

@@ -16,12 +16,21 @@ from ..project import from_cwd
 PLATFORM = "Codex"
 
 
+def _epoch(ts):
+    if not ts:
+        return 0.0
+    try:
+        dt = datetime.datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+        return dt.timestamp()
+    except Exception:
+        return 0.0
+
+
 def _local_date(ts):
     if not ts:
         return None
     try:
-        dt = datetime.datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
-        return time.strftime("%Y-%m-%d", time.localtime(dt.timestamp()))
+        return time.strftime("%Y-%m-%d", time.localtime(_epoch(ts))) if _epoch(ts) else str(ts)[:10] or None
     except Exception:
         return str(ts)[:10] or None
 
@@ -90,6 +99,7 @@ def parse_lines(path, lines, state=None, start_line=1):
                 date=d, platform=PLATFORM, model=model, project=project,
                 requests=1, uncached_in=uncached, cached_in=cached, out=out,
                 source_file=os.path.abspath(path), line_no=line_no, fingerprint=fp,
+                timestamp=_epoch(o.get("timestamp")),
             ))
     return records, st
 

@@ -1,7 +1,7 @@
 {
   "max_file_mb": 200,
   "top_n": 20,
-  "refresh_seconds": 3,
+  "refresh_seconds": 2,
   "pricing_file": "pricing.json",
   "platforms": {
     "Codex": {

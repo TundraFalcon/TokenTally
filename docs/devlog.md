@@ -6,6 +6,13 @@
 > **何时别读**：路径与任务定位先读 `docs/AI工作流索引.md`
 > **关键词**：日志 / 当前态 / 证据
 
+## 2026-11-22
+
+- 重新构建单文件 exe：用最终版 `app.py`（含崩溃日志落盘）重建 `dist/TokenTally.exe`，12.28 MB，SHA256 `dd149457…c1b19`。上次自检 180 秒超时未复现。
+- 验证：exe `--selftest` 退出码 0、无崩溃日志，内嵌模板 26,766 字节、10 个价目模型、28,289 条记录 / 3,992,267,264 tokens；真实启动窗口标题 `TokenTally v0.5.0 · 实时用量账本`，`/health` 返回 v0.5.0，`/` 返回 27,698 字节。
+- 测试：`tests/test_all.py` 11 项 + `tests/test_live.py` 10 项 = 21 项全部通过；WebUI 内嵌 JS `node --check` 通过；无新增解析错误条目。
+- 提交：（待回填）
+
 ## 2026-11-21
 
 - 目录更名完成：2026-11-21 将 `H:\token totaly` 更名为 `H:\TokenTally`；账户已有修改权限，本次直接重试成功，未提升权限或更改 ACL。同步当前路径、启动命令和阶段状态，保留历史样例与在途功能改动；版本仍为 v0.5.0，不重打包、不重启。
@@ -14,6 +21,11 @@
 
 - 文档结构迁移：按用户提供模板建立根入口、工程规范、工作流索引、项目指南、阶段总结、ADR 与冷归档；设计文档移出工程制度。11 份规范底稿和 4 份历史报告原文归档。纯文档不升版本、不重启；既存 v0.5.0 功能改动保留。目录更名尝试被 Windows 拒绝，真实路径仍为 `H:\token totaly`，目标为 `H:\TokenTally`。
 
+- v0.5.0：单文件 exe。新增 `src/paths.py`（frozen 可写/资源路径）、`src/desktop.py`（pywebview 承载 + 本地 HTTP 线程）、`app.py`（入口与 `--selftest`）、`tools/build_exe.py`（版本资源、临时盘构建、SHA256）。`config.py` / `pricing.py` / `server.py` 改为通过 `resource_path()` 读取，支持 exe 同目录外置覆盖；本地库仍写到 exe 同目录。
+- 构建实测：PyInstaller 6.22.3 + pywebview 6.2.1 + pythonnet 3.2.1；直接在 H: 盘构建会在 `EndUpdateResource` 报 WinError 64，改为在 `%TEMP%\tokentally-build` 构建后复制回 `dist/`。产物 12.27 MB，SHA256 `dff080bc…522ec32c`。
+- 验证：`TokenTally.exe --selftest` 退出码 0，内嵌模板 26,766 字节、10 个价目模型、27,882 条记录 / 3,938,045,527 tokens；真实启动后窗口标题 `TokenTally v0.5.0 · 实时用量账本`，`/health` 返回 v0.5.0；测试结束后清理 `dist/tokentally.jsonl*`，发行目录文件数 = 1。
+- 界面：`.daily` 与 `.days` 增加 16px 左右内边距，每日柱状图不再贴满面板；`#compactRows` 增加 3px 内缩。
+- 提交：（待回填）
 - v0.4.2：精简浮窗尺寸与交互收敛。应用 `applyCompactSize()` 按 `innerWidth*innerHeight/8` 限制面积，宽度固定（180–260px），条目少时高度收缩到 90px 起、允许宽大于高；`snapPos()` 实现 28px 阈值四边吸附，拖动松手与窗口缩放均重新约束并记忆位置；标题区增加「统计图 / 实时统计」切换，URL `?compact=1&view=recent` 可直达实时视图。
 - 修复：本地库 `_write_rows()` 原用固定 `.tmp`，二次启动在 H: 盘报 `PermissionError`；改为 `pid + 毫秒` 唯一临时名并在异常时清理。这是实测发现的真实缺陷，不是推测。
 - 验证：19 项测试通过，JS `node --check` 通过；无头浏览器截图实测 1280x800 下浮窗约 248x288（约 7% 屏幕面积），宽小于高、切换按钮可见、毛玻璃背景生效。

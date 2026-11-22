@@ -86,7 +86,7 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--uncached);outl
   .reqhead,.reqrow{grid-template-columns:58px minmax(70px,1fr) 96px 60px 60px}
   .reqhead span:nth-child(3),.reqrow .proj{display:none}
 }
-.daily{display:flex;align-items:flex-end;gap:3px;height:190px;padding-top:10px;
+.daily{display:flex;align-items:flex-end;gap:3px;height:190px;padding:10px 16px 0;
   border-bottom:1px solid var(--line)}
 .dbar{flex:1;min-width:4px;display:flex;flex-direction:column;justify-content:flex-end;
   height:100%;position:relative}
@@ -96,7 +96,8 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--uncached);outl
   background:var(--fg);color:var(--bg);font-size:11px;padding:4px 7px;border-radius:5px;
   white-space:nowrap;z-index:2}
 .dbar:hover .tip{display:block}
-.days{display:flex;justify-content:space-between;color:var(--dim);font-size:11px;margin-top:6px}
+.days{display:flex;justify-content:space-between;color:var(--dim);font-size:11px;
+  margin-top:6px;padding:0 16px}
 .foot{color:var(--dim);font-size:12px;margin-top:14px;line-height:1.7}
 .warn{color:var(--warn);background:var(--warn-bg);border-radius:6px;padding:4px 8px;display:inline-block}
 .empty{color:var(--dim);font-size:13px;padding:18px 0;text-align:center}
@@ -127,6 +128,7 @@ body.compact #compactWin{display:flex;flex-direction:column}
   background:rgba(128,128,128,.1)}
 .ctabs button.on{background:var(--uncached);color:#fff;border-color:var(--uncached)}
 #compactBody{flex:1;min-height:0;overflow:auto;padding:8px 9px}
+#compactRows{padding:0 3px}
 #compactBody .empty{padding:10px 0;font-size:11px}
 #compactRows .row{display:grid;grid-template-columns:74px minmax(24px,1fr) 52px;
   gap:6px;align-items:center;padding:4px 5px;min-height:26px;border-radius:6px;

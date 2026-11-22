@@ -1,5 +1,15 @@
 # 更新日志（TokenTally）
 
+## v0.5.0 (2026-11-21)
+
+- 交付 Windows 单文件 `TokenTally.exe`（约 12.3 MB）：内嵌 Python、pywebview/Edge WebView2 与 WebUI，用户无需安装 Python，发行目录只有 exe 一个文件。
+- 新增 `src/paths.py`：区分可写目录（exe 同目录）与内嵌资源目录（`sys._MEIPASS`）；`config.json` / `pricing.json` 支持 exe 同目录外置覆盖。
+- 新增 `src/desktop.py` 与 `app.py`：本地面板 + 内嵌窗口；支持 `--compact`、`--port`、`--version`、`--selftest`。
+- 新增 `tools/build_exe.py`：自动生成版本资源、在临时盘构建并复制回 `dist/`、输出 SHA256，可一键跑 exe 自检。
+- 新增 `src/selftest.py`：在 exe 内验证内嵌模板、价目、扫描链路与临时本地库，结果写 JSON 并返回退出码。
+- 每日用量柱状图两侧增加 16px 留白，不再贴满面板；精简窗柱条也增加左右内缩。
+- 测试 21 项全部通过；exe 自检通过（28,289 条记录、3.99B tokens），真实启动验证窗口标题与 `/health` 均为 v0.5.0。
+
 ## v0.4.2 (2026-11-21)
 
 - 精简浮窗尺寸收紧：宽度固定（180–260px，按屏幕宽度取一次），面积不超过屏幕的 1/8；条目多时高度大于宽度，条目少时高度收缩、允许宽大于高但宽度不变。

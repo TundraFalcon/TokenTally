@@ -9,9 +9,9 @@
 | 项目 | 内容 |
 |------|------|
 | 项目名 | TokenTally（项目文件夹已统一为 TokenTally） |
-| 文档版本 | v0.1.2-design |
+| 文档版本 | v0.5.0-design |
 | 日期 | 2026-11-21 |
-| 状态 | 设计稿；v0.3.0 已实现实时 WebUI 草稿，单 exe 打包仍待完成 |
+| 状态 | v0.5.0 已交付 Windows 单文件 exe（内嵌 WebView + WebUI），打包与运行路径已实测 |
 | 项目根 | `H:\TokenTally`（本文所有路径相对此根，统一用 `/` 分隔） |
 | 参考来源 | DevShield `AGENTS.md`、`docs/project_guide.md`、`docs/AI工作流索引.md` 中的通用工程工作流；已按本项目目标重写，非原文照搬 |
 | 工程规范 | `docs/工程规范/AGENTS.md` 为唯一硬规则源；路径与任务路由见 `docs/AI工作流索引.md`；旧底稿仅存冷归档 |

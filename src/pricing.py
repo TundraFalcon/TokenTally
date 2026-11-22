@@ -7,7 +7,7 @@ from . import config as cfg
 
 
 def load(path=None):
-    p = path or cfg.path("pricing.json")
+    p = path or cfg.resource("pricing.json")
     with open(p, encoding="utf-8") as f:
         data = json.load(f)
     return data.get("models", {})

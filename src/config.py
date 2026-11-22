@@ -1,23 +1,29 @@
 # -*- coding: utf-8 -*-
-"""配置加载。"""
+"""配置加载：默认配置内嵌，exe 同目录可放 config.json 覆盖。"""
 import json
 import os
 
-_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from . import paths
+
 _CACHE = None
 
 
 def get():
     global _CACHE
     if _CACHE is None:
-        with open(os.path.join(_ROOT, "config.json"), encoding="utf-8") as f:
+        with open(paths.resource_path("config.json"), encoding="utf-8") as f:
             _CACHE = json.load(f)
     return _CACHE
 
 
 def root():
-    return _ROOT
+    """可写根目录：源码为项目根，exe 为 exe 所在目录。"""
+    return paths.APP_DIR
 
 
 def path(name):
-    return os.path.join(_ROOT, name)
+    return paths.app_path(name)
+
+
+def resource(name):
+    return paths.resource_path(name)

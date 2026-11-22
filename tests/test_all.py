@@ -7,7 +7,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from src import aggregate, pricing, project
+from src import aggregate, paths, pricing, project
 from src.models import UsageRecord, summarize
 
 
@@ -66,6 +66,18 @@ class PricingTest(unittest.TestCase):
         row = {"key": "m1", "uncached_in": 1_000_000, "cached_in": 0,
                "out": 0, "logged_usd": 1.25}
         self.assertAlmostEqual(pricing.cost(row, models), 1.25)
+
+
+class PathsTest(unittest.TestCase):
+    def test_app_dir_in_source_mode(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        self.assertEqual(os.path.abspath(paths.APP_DIR), root)
+
+    def test_bundled_resources_exist(self):
+        self.assertTrue(os.path.isfile(paths.resource_path("config.json")))
+        self.assertTrue(os.path.isfile(paths.resource_path("pricing.json")))
+        self.assertTrue(os.path.isfile(
+            paths.resource_path(os.path.join("templates", "webui", "index.html"))))
 
 
 class IntegrationTest(unittest.TestCase):

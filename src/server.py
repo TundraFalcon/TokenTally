@@ -7,15 +7,14 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+from . import config as cfg
 from .live import LiveStore, ScannerThread
 from .version import __version__
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-HTML_PATH = os.path.join(ROOT, "templates", "webui", "index.html")
-
 
 def load_html():
-    with open(HTML_PATH, encoding="utf-8") as fh:
+    with open(cfg.resource(os.path.join("templates", "webui", "index.html")),
+              encoding="utf-8") as fh:
         return fh.read()
 
 

@@ -1,0 +1,969 @@
+//! 本地库与增量扫描器。
+//!
+//! 库格式与 Python 版一致（单文件 JSONL，首行 _meta），只存归一化记录。
+//! 增量策略：按字节偏移只读新增部分，残留半行留到下次补齐；文件被截断则重头解析。
+
+use crate::adapters::{self, CodexState, WbState, CODEX, WB};
+use crate::config::{Config, PlatformSpec};
+use crate::discover;
+use crate::record::{self, Record, Summary};
+use crate::timeutil;
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::fs::{self, OpenOptions};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+const META_LINE: &str = "{\"_meta\": {\"schema_version\": \"1\"}}";
+
+/// 汇总顺序受 HashMap 遍历次序影响，浮点尾差会让前后两次快照不一致；
+/// 输出统一保留 6 位小数（远小于展示精度，仅用于消抖）。
+fn r6(x: f64) -> f64 {
+    (x * 1e6).round() / 1e6
+}
+
+fn r6o(x: Option<f64>) -> Option<f64> {
+    x.map(r6)
+}
+
+// ---------------------------------------------------------------- 本地库
+
+pub fn ensure_db(path: &Path) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            let _ = fs::create_dir_all(parent);
+        }
+    }
+    let empty = fs::metadata(path).map(|m| m.len() == 0).unwrap_or(true);
+    if empty {
+        fs::write(path, format!("{}\n", META_LINE))?;
+    }
+    Ok(())
+}
+
+pub fn load_db(path: &Path) -> Vec<Record> {
+    let Ok(f) = fs::File::open(path) else {
+        return Vec::new();
+    };
+    let reader = BufReader::with_capacity(1 << 20, f);
+    let mut out = Vec::new();
+    for line in reader.lines() {
+        let Ok(line) = line else { continue };
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.contains("\"_meta\"") {
+            continue;
+        }
+        let Ok(v) = serde_json::from_str::<Value>(trimmed) else {
+            continue;
+        };
+        out.push(Record::from_json(&v));
+    }
+    out
+}
+
+/// 追加写：JSONL 天然支持，不需要整文件重写（比 Python 版快得多）。
+pub fn append_records(path: &Path, records: &[Record]) -> usize {
+    if records.is_empty() {
+        return 0;
+    }
+    let _ = ensure_db(path);
+    let Ok(mut fh) = OpenOptions::new().append(true).create(true).open(path) else {
+        return 0;
+    };
+    let mut buf = String::with_capacity(records.len() * 180);
+    for r in records {
+        buf.push_str(&serde_json::to_string(&r.to_json()).unwrap_or_default());
+        buf.push('\n');
+    }
+    if fh.write_all(buf.as_bytes()).is_err() {
+        return 0;
+    }
+    records.len()
+}
+
+pub fn delete_fingerprints(path: &Path, fps: &HashSet<String>) {
+    if fps.is_empty() {
+        return;
+    }
+    let rows = load_db(path);
+    let keep: Vec<Record> = rows
+        .into_iter()
+        .filter(|r| !fps.contains(&r.fingerprint))
+        .collect();
+    let mut buf = String::from(META_LINE);
+    buf.push('\n');
+    for r in &keep {
+        buf.push_str(&serde_json::to_string(&r.to_json()).unwrap_or_default());
+        buf.push('\n');
+    }
+    let _ = fs::write(path, buf);
+}
+
+/// 游标状态文件：与本地库同目录、同名加 .state.json。
+fn state_path(db: &Path) -> PathBuf {
+    let mut name = db.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    name.push_str(".state.json");
+    db.with_file_name(name)
+}
+
+fn mtime_secs(path: &str) -> u64 {
+    std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn load_state(db: &Path) -> Option<(usize, HashMap<String, (u64, i64, u64, u64)>)> {
+    let text = std::fs::read_to_string(state_path(db)).ok()?;
+    let v: Value = serde_json::from_str(&text).ok()?;
+    let rows = v.get("records")?.as_u64()? as usize;
+    let mut files = HashMap::new();
+    if let Some(map) = v.get("files").and_then(|x| x.as_object()) {
+        for (path, item) in map {
+            let arr = item.as_array()?;
+            files.insert(
+                path.clone(),
+                (
+                    arr.first()?.as_u64()?,
+                    arr.get(1)?.as_i64()?,
+                    arr.get(2)?.as_u64()?,
+                    arr.get(3)?.as_u64()?,
+                ),
+            );
+        }
+    }
+    Some((rows, files))
+}
+
+fn save_state(db: &Path, rows: usize, files: &HashMap<String, (u64, i64, u64, u64)>) {
+    let obj: serde_json::Map<String, Value> = files
+        .iter()
+        .map(|(k, v)| (k.clone(), json!([v.0, v.1, v.2, v.3])))
+        .collect();
+    let body = json!({"records": rows, "files": Value::Object(obj)});
+    let _ = std::fs::write(state_path(db), body.to_string());
+}
+
+pub fn row_count(path: &Path) -> usize {
+    load_db(path).len()
+}
+
+// ---------------------------------------------------------------- 增量扫描
+
+struct FileCursor {
+    offset: u64,
+    carry: Vec<u8>,
+    lines: i64,
+}
+
+pub struct Live {
+    conf: Config,
+    pub db_path: PathBuf,
+    files: BTreeMap<String, Vec<String>>,
+    files_at: f64,
+    cursors: HashMap<String, FileCursor>,
+    codex_states: HashMap<String, CodexState>,
+    wb_states: HashMap<String, WbState>,
+    by_file: HashMap<String, HashSet<String>>,
+    /// 上次退出时的扫描游标（path -> 偏移/行数/大小/修改时间），用于秒开
+    resume: HashMap<String, (u64, i64, u64, u64)>,
+    records: HashMap<String, Record>,
+    pub duplicates: i64,
+    pub revision: i64,
+    pub last_scan: f64,
+    pub last_added: i64,
+    pub last_removed: i64,
+    pub last_error: Option<String>,
+}
+
+pub struct Query {
+    pub range: String,
+    pub by: String,
+    pub platform: String,
+    pub project: String,
+    pub top: Option<usize>,
+    pub effective: bool,
+    pub unit: String,
+    pub recent_limit: usize,
+}
+
+impl Default for Query {
+    fn default() -> Self {
+        Query {
+            range: "all".into(),
+            by: "model".into(),
+            platform: "all".into(),
+            project: "all".into(),
+            top: None,
+            effective: false,
+            unit: "token".into(),
+            recent_limit: 8,
+        }
+    }
+}
+
+impl Live {
+    pub fn new(conf: Config, db_path: PathBuf) -> Live {
+        let _ = ensure_db(&db_path);
+        let mut records = HashMap::new();
+        let mut by_file: HashMap<String, HashSet<String>> = HashMap::new();
+        let state = load_state(&db_path);
+        for rec in load_db(&db_path) {
+            by_file
+                .entry(rec.source_file.clone())
+                .or_default()
+                .insert(rec.fingerprint.clone());
+            records.insert(rec.fingerprint.clone(), rec);
+        }
+        let resume = match state {
+            Some((saved_rows, files)) if saved_rows == records.len() => files,
+            _ => HashMap::new(),
+        };
+        Live {
+            conf,
+            db_path,
+            resume,
+            files: BTreeMap::new(),
+            files_at: 0.0,
+            cursors: HashMap::new(),
+            codex_states: HashMap::new(),
+            wb_states: HashMap::new(),
+            by_file,
+            records,
+            duplicates: 0,
+            revision: 0,
+            last_scan: 0.0,
+            last_added: 0,
+            last_removed: 0,
+            last_error: None,
+        }
+    }
+
+    pub fn platform_names(&self) -> Vec<String> {
+        self.conf.platforms.keys().cloned().collect()
+    }
+
+    fn ensure_files(&mut self, force: bool) {
+        let now = timeutil::now();
+        if force || self.files.is_empty() || now - self.files_at > 30.0 {
+            self.files = discover::discover(&self.conf);
+            self.files_at = now;
+        }
+    }
+
+    fn specs(&self) -> &BTreeMap<String, PlatformSpec> {
+        &self.conf.platforms
+    }
+
+    /// 一次增量扫描，返回 (新增, 移除)。
+    pub fn scan(&mut self) -> (i64, i64) {
+        self.ensure_files(false);
+        let mut added = 0i64;
+        let mut removed = 0i64;
+        let mut fresh: Vec<Record> = Vec::new();
+        let specs = self.conf.platforms.clone();
+        let files = self.files.clone();
+
+        // 命中上次的游标：只回放文件尾部窗口重建适配器上下文（模型/项目归属），
+        // 不重读历史，启动时几乎零扫描开销。
+        let resume = std::mem::take(&mut self.resume);
+        for (path, (offset, lines, size, mtime)) in resume {
+            if offset == 0 {
+                continue;
+            }
+            let Ok(meta) = fs::metadata(&path) else { continue };
+            if meta.len() != size || mtime_secs(&path) != mtime {
+                continue;
+            }
+            let platform = files.iter().find_map(|(name, list)| {
+                if list.iter().any(|p| p == &path) {
+                    Some(name.clone())
+                } else {
+                    None
+                }
+            });
+            let Some(platform) = platform else { continue };
+            let tail_len = offset.min(256 * 1024);
+            let start = offset - tail_len;
+            let Ok(mut fh) = fs::File::open(&path) else { continue };
+            if fh.seek(SeekFrom::Start(start)).is_err() {
+                continue;
+            }
+            let mut buf = Vec::new();
+            if fh.take(offset - start).read_to_end(&mut buf).is_err() {
+                continue;
+            }
+            // 窗口起点多半落在某行中间，先丢掉这段残片
+            let body_start = if start > 0 {
+                match buf.iter().position(|b| *b == b'\n') {
+                    Some(p) => p + 1,
+                    None => buf.len(),
+                }
+            } else {
+                0
+            };
+            let body = &buf[body_start..];
+            let newlines = body.iter().filter(|b| **b == b'\n').count() as i64;
+            let start_line = (lines - newlines + 1).max(1);
+            let text = String::from_utf8_lossy(body);
+            let parts: Vec<&str> = text.split('\n').filter(|s| !s.is_empty()).collect();
+            if platform == CODEX {
+                let st = self.codex_states.entry(path.clone()).or_default();
+                let _ = adapters::parse_codex(&path, &parts, st, start_line);
+            } else if platform == WB {
+                let st = self
+                    .wb_states
+                    .entry(path.clone())
+                    .or_insert_with(|| WbState::new(&path));
+                let _ = adapters::parse_workbuddy(&path, &parts, st, start_line);
+            }
+            // 残留半行（offset 之后到文件末尾）留到下次补齐
+            let mut carry = Vec::new();
+            if size > offset {
+                if let Ok(mut fh2) = fs::File::open(&path) {
+                    if fh2.seek(SeekFrom::Start(offset)).is_ok() {
+                        let _ = fh2.take(size - offset).read_to_end(&mut carry);
+                    }
+                }
+            }
+            // 尾部窗口里没有 turn_context 时模型上下文不可信，放弃续扫，
+            // 让下面按全量路径重头解析这个文件（指纹去重，不会重复入库）。
+            if platform == CODEX {
+                let seeded = self
+                    .codex_states
+                    .get(&path)
+                    .map(|s| s.is_seeded())
+                    .unwrap_or(false);
+                if !seeded {
+                    self.codex_states.remove(&path);
+                    continue;
+                }
+            }
+            self.cursors.insert(
+                path,
+                FileCursor {
+                    offset,
+                    carry,
+                    lines,
+                },
+            );
+        }
+
+        for (platform, paths) in &files {
+            let Some(spec) = specs.get(platform) else {
+                continue;
+            };
+            let _ = spec;
+            if platform != CODEX && platform != WB {
+                continue;
+            }
+            for path in paths {
+                let Ok(meta) = fs::metadata(path) else { continue };
+                let size = meta.len();
+                let cursor = self.cursors.entry(path.clone()).or_insert(FileCursor {
+                    offset: 0,
+                    carry: Vec::new(),
+                    lines: 0,
+                });
+                if size < cursor.offset {
+                    let fps = self.by_file.remove(path).unwrap_or_default();
+                    let mut drop_n = 0;
+                    for fp in &fps {
+                        if self.records.remove(fp).is_some() {
+                            drop_n += 1;
+                        }
+                    }
+                    if drop_n > 0 {
+                        delete_fingerprints(&self.db_path, &fps);
+                        removed += drop_n;
+                    }
+                    self.cursors.remove(path);
+                    self.codex_states.remove(path);
+                    self.wb_states.remove(path);
+                    continue;
+                }
+                if size == cursor.offset && cursor.carry.is_empty() {
+                    continue;
+                }
+                let Ok(mut fh) = fs::File::open(path) else { continue };
+                if fh.seek(SeekFrom::Start(cursor.offset)).is_err() {
+                    continue;
+                }
+                let mut chunk = Vec::new();
+                if fh.take(size - cursor.offset).read_to_end(&mut chunk).is_err() {
+                    continue;
+                }
+                let mut data = std::mem::take(&mut cursor.carry);
+                data.extend_from_slice(&chunk);
+                let lines_owned: Vec<String>;
+                let mut new_carry: Vec<u8> = Vec::new();
+                match data.iter().rposition(|b| *b == b'\n') {
+                    Some(pos) => {
+                        let head = &data[..=pos];
+                        new_carry = data[pos + 1..].to_vec();
+                        lines_owned = String::from_utf8_lossy(head)
+                            .split('\n')
+                            .filter(|s| !s.is_empty())
+                            .map(|s| s.to_string())
+                            .collect();
+                    }
+                    None => {
+                        lines_owned = Vec::new();
+                        new_carry = data;
+                    }
+                }
+                let line_refs: Vec<&str> = lines_owned.iter().map(|s| s.as_str()).collect();
+                let start_line = cursor.lines + 1;
+                let parsed = if platform == CODEX {
+                    let st = self.codex_states.entry(path.clone()).or_default();
+                    adapters::parse_codex(path, &line_refs, st, start_line)
+                } else {
+                    let st = self
+                        .wb_states
+                        .entry(path.clone())
+                        .or_insert_with(|| WbState::new(path));
+                    adapters::parse_workbuddy(path, &line_refs, st, start_line)
+                };
+                let count = line_refs.len() as i64;
+                let cursor = self.cursors.get_mut(path).unwrap();
+                cursor.lines = start_line - 1 + count;
+                cursor.offset = size;
+                cursor.carry = new_carry;
+                let known = self.by_file.entry(path.clone()).or_default();
+                for rec in parsed {
+                    if self.records.contains_key(&rec.fingerprint) {
+                        self.duplicates += 1;
+                        continue;
+                    }
+                    known.insert(rec.fingerprint.clone());
+                    self.records.insert(rec.fingerprint.clone(), rec.clone());
+                    fresh.push(rec);
+                    added += 1;
+                }
+            }
+        }
+        if !fresh.is_empty() {
+            append_records(&self.db_path, &fresh);
+        }
+        let mut state_map: HashMap<String, (u64, i64, u64, u64)> = HashMap::new();
+        for (path, cur) in &self.cursors {
+            if let Ok(meta) = fs::metadata(path) {
+                state_map.insert(
+                    path.clone(),
+                    (cur.offset, cur.lines, meta.len(), mtime_secs(path)),
+                );
+            }
+        }
+        save_state(&self.db_path, self.records.len(), &state_map);
+
+        self.last_scan = timeutil::now();
+        self.last_added = added;
+        self.last_removed = removed;
+        if added > 0 || removed > 0 {
+            self.revision += 1;
+            self.last_error = None;
+        }
+        (added, removed)
+    }
+
+    pub fn reload(&mut self) -> usize {
+        self.records.clear();
+        self.by_file.clear();
+        for rec in load_db(&self.db_path) {
+            self.by_file
+                .entry(rec.source_file.clone())
+                .or_default()
+                .insert(rec.fingerprint.clone());
+            self.records.insert(rec.fingerprint.clone(), rec);
+        }
+        self.revision += 1;
+        self.records.len()
+    }
+
+    pub fn records(&self) -> Vec<&Record> {
+        self.records.values().collect()
+    }
+
+    pub fn record_count(&self) -> usize {
+        self.records.len()
+    }
+
+    pub fn all_fingerprints(&self) -> HashSet<String> {
+        self.records.keys().cloned().collect()
+    }
+
+    pub fn file_status(&self) -> Vec<(String, usize)> {
+        let mut out = Vec::new();
+        for name in self.conf.platforms.keys() {
+            out.push((name.clone(), self.files.get(name).map(|v| v.len()).unwrap_or(0)));
+        }
+        out
+    }
+
+    pub fn stats(&self) -> BTreeMap<String, (i64, usize)> {
+        let mut out = BTreeMap::new();
+        for name in self.conf.platforms.keys() {
+            let n = self
+                .records
+                .values()
+                .filter(|r| &r.platform == name)
+                .count();
+            let files = self.files.get(name).map(|v| v.len()).unwrap_or(0);
+            out.insert(name.clone(), (files as i64, n));
+        }
+        out
+    }
+
+    // ------------------------------------------------------------ 快照
+
+    pub fn snapshot(&self, q: &Query) -> Value {
+        let top_n = q.top.unwrap_or(self.conf.top_n);
+        let pricing = crate::config::load_pricing();
+        let all = self.records();
+
+        let valid_platforms: BTreeSet<&str> = all.iter().map(|r| r.platform.as_str()).collect();
+        let valid_projects: BTreeSet<&str> = all.iter().map(|r| r.project.as_str()).collect();
+
+        let mut rows: Vec<&Record> = all;
+        if q.platform != "all" && valid_platforms.contains(q.platform.as_str()) {
+            rows.retain(|r| r.platform == q.platform);
+        }
+        if q.project != "all" && valid_projects.contains(q.project.as_str()) {
+            rows.retain(|r| r.project == q.project);
+        }
+        let (today, weekday) = timeutil::today();
+        let start = match q.range.as_str() {
+            "day" => Some(today.clone()),
+            "week" => Some(timeutil::add_days(&today, -(weekday as i64))),
+            "month" => Some(timeutil::month_start(&today)),
+            _ => None,
+        };
+        if let Some(s) = &start {
+            rows.retain(|r| r.date.as_str() >= s.as_str());
+        }
+
+        let mut total = record::summarize(&rows);
+        if q.effective {
+            total.cached_in = 0;
+        }
+
+        let drill = q.by == "project" || q.by == "platform";
+        let mut key_to_rows: HashMap<String, Vec<&Record>> = HashMap::new();
+        if drill {
+            for r in &rows {
+                let key = if q.by == "project" {
+                    r.project.clone()
+                } else {
+                    r.platform.clone()
+                };
+                key_to_rows.entry(key).or_default().push(r);
+            }
+        }
+
+        let model_children = |subrows: &[&Record]| -> Vec<Value> {
+            let mut by_model: HashMap<String, Vec<&Record>> = HashMap::new();
+            for r in subrows {
+                by_model.entry(r.model.clone()).or_default().push(r);
+            }
+            let mut items: Vec<Value> = Vec::new();
+            let mut tok_sum = 0i64;
+            let mut usd_sum = 0.0f64;
+            let mut prepared: Vec<(String, Summary, f64, Option<f64>)> = Vec::new();
+            for (model, mrows) in by_model {
+                let mut ms = record::summarize(&mrows);
+                if q.effective {
+                    ms.cached_in = 0;
+                }
+                let total_v = ms.uncached_in + ms.cached_in + ms.out;
+                if total_v <= 0 {
+                    continue;
+                }
+                let c = record::cost(
+                    &model,
+                    ms.uncached_in,
+                    ms.cached_in,
+                    ms.out,
+                    ms.logged_usd,
+                    &pricing,
+                );
+                prepared.push((model, ms, total_v as f64, c));
+            }
+            if q.unit == "usd" {
+                prepared.sort_by(|a, b| {
+                    b.3.unwrap_or(-1.0)
+                        .partial_cmp(&a.3.unwrap_or(-1.0))
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                });
+            } else {
+                prepared.sort_by(|a, b| {
+                    b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal)
+                });
+            }
+            for (_, ms, tv, c) in &prepared {
+                tok_sum += *tv as i64;
+                if let Some(v) = c {
+                    usd_sum += v;
+                }
+            }
+            for (model, ms, tv, c) in prepared {
+                let share_token = if tok_sum > 0 {
+                    tv / tok_sum as f64
+                } else {
+                    0.0
+                };
+                let share_usd = match c {
+                    Some(v) if usd_sum != 0.0 => v / usd_sum,
+                    _ => 0.0,
+                };
+                items.push(json!({
+                    "key": model,
+                    "total": tv as i64,
+                    "uncached_in": ms.uncached_in,
+                    "cached_in": ms.cached_in,
+                    "out": ms.out,
+                    "requests": ms.requests,
+                    "usd": r6o(c),
+                    "credit": r6(ms.credit),
+                    "share_token": share_token,
+                    "share_usd": share_usd,
+                }));
+            }
+            items
+        };
+
+        // 按维度分组
+        let mut grouped: BTreeMap<String, Vec<&Record>> = BTreeMap::new();
+        for r in &rows {
+            let key = match q.by.as_str() {
+                "project" => r.project.clone(),
+                "platform" => r.platform.clone(),
+                _ => r.model.clone(),
+            };
+            grouped.entry(key).or_default().push(r);
+        }
+        let mut groups: Vec<(String, Summary)> = Vec::new();
+        for (key, grows) in grouped {
+            let mut s = record::summarize(&grows);
+            if q.effective {
+                s.cached_in = 0;
+                if s.uncached_in + s.out <= 0 {
+                    continue;
+                }
+            }
+            if s.total() <= 0 {
+                continue;
+            }
+            groups.push((key, s));
+        }
+
+        let mut children_cache: HashMap<String, Vec<Value>> = HashMap::new();
+        if drill {
+            for (k, sub) in &key_to_rows {
+                children_cache.insert(k.clone(), model_children(sub));
+            }
+        }
+        let group_cost = |key: &str, s: &Summary| -> Option<f64> {
+            if q.by == "model" {
+                return record::cost(
+                    key,
+                    s.uncached_in,
+                    s.cached_in,
+                    s.out,
+                    s.logged_usd,
+                    &pricing,
+                );
+            }
+            let Some(kids) = children_cache.get(key) else {
+                return None;
+            };
+            let vals: Vec<f64> = kids
+                .iter()
+                .filter_map(|c| c.get("usd").and_then(|x| x.as_f64()))
+                .collect();
+            if vals.is_empty() {
+                None
+            } else {
+                Some(vals.iter().sum())
+            }
+        };
+
+        // 排序：$ 单位按费用降序，未定价排最后
+        let mut keyed: Vec<(String, Summary, f64, Option<f64>)> = groups
+            .into_iter()
+            .map(|(k, s)| {
+                let c = group_cost(&k, &s);
+                let metric = if q.unit == "usd" {
+                    c.unwrap_or(-1.0)
+                } else {
+                    s.total() as f64
+                };
+                (k, s, metric, c)
+            })
+            .collect();
+        keyed.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
+
+        let mut bars: Vec<Value> = Vec::new();
+        let head_len = keyed.len().min(top_n);
+        let (head, tail) = keyed.split_at(head_len);
+        for (k, s, _, c) in head {
+            let mut bar = json!({
+                "key": k,
+                "total": s.total(),
+                "uncached_in": s.uncached_in,
+                "cached_in": s.cached_in,
+                "out": s.out,
+                "requests": s.requests,
+                "hit_rate": s.hit_rate(),
+                "usd": r6o(*c),
+                "credit": r6(s.credit),
+                "logged_usd": r6(s.logged_usd),
+            });
+            if drill {
+                if let Some(kids) = children_cache.get(k) {
+                    bar["children"] = Value::Array(kids.clone());
+                } else {
+                    bar["children"] = Value::Array(Vec::new());
+                }
+            }
+            bars.push(bar);
+        }
+        if !tail.is_empty() {
+            let mut merged = Summary::default();
+            for (_, s, _, _) in tail {
+                merged.requests += s.requests;
+                merged.uncached_in += s.uncached_in;
+                merged.cached_in += s.cached_in;
+                merged.out += s.out;
+                merged.credit += s.credit;
+                merged.logged_usd += s.logged_usd;
+            }
+            let mut merged_usd: Option<f64> = None;
+            let mut children: Option<Vec<Value>> = None;
+            if drill {
+                let mut other_rows: Vec<&Record> = Vec::new();
+                for (k, _, _, _) in tail {
+                    if let Some(v) = key_to_rows.get(k) {
+                        other_rows.extend(v.iter().copied());
+                    }
+                }
+                let kids = model_children(&other_rows);
+                let vals: Vec<f64> = kids
+                    .iter()
+                    .filter_map(|c| c.get("usd").and_then(|x| x.as_f64()))
+                    .collect();
+                if !vals.is_empty() {
+                    merged_usd = Some(vals.iter().sum());
+                }
+                children = Some(kids);
+            } else {
+                let mut sum = 0.0;
+                let mut all_priced = true;
+                for (k, s, _, _) in tail {
+                    match record::cost(
+                        k,
+                        s.uncached_in,
+                        s.cached_in,
+                        s.out,
+                        s.logged_usd,
+                        &pricing,
+                    ) {
+                        Some(v) => sum += v,
+                        None => all_priced = false,
+                    }
+                }
+                if all_priced && !tail.is_empty() {
+                    merged_usd = Some(sum);
+                }
+            }
+            let mut bar = json!({
+                "key": format!("其他（{} 项）", tail.len()),
+                "total": merged.total(),
+                "uncached_in": merged.uncached_in,
+                "cached_in": merged.cached_in,
+                "out": merged.out,
+                "requests": merged.requests,
+                "hit_rate": merged.hit_rate(),
+                "usd": r6o(merged_usd),
+                "credit": r6(merged.credit),
+                "logged_usd": r6(merged.logged_usd),
+            });
+            if let Some(kids) = children {
+                bar["children"] = Value::Array(kids);
+            }
+            bars.push(bar);
+        }
+
+        // 每日趋势（最近 30 天）
+        let mut by_day: BTreeMap<String, (i64, i64, i64, BTreeMap<String, i64>)> = BTreeMap::new();
+        for r in &rows {
+            let e = by_day
+                .entry(r.date.clone())
+                .or_insert((0, 0, 0, BTreeMap::new()));
+            e.0 += r.uncached_in;
+            if !q.effective {
+                e.1 += r.cached_in;
+            }
+            e.2 += r.out;
+            *e.3.entry(r.model.clone()).or_insert(0) += r.total();
+        }
+        let mut day_list: Vec<(&String, &(i64, i64, i64, BTreeMap<String, i64>))> =
+            by_day.iter().collect();
+        if day_list.len() > 30 {
+            let cut = day_list.len() - 30;
+            day_list.drain(..cut);
+        }
+        let daily: Vec<Value> = day_list
+            .into_iter()
+            .map(|(date, (uncached, cached, out, models))| {
+                json!({
+                    "date": date,
+                    "total": uncached + cached + out,
+                    "uncached_in": uncached,
+                    "cached_in": cached,
+                    "out": out,
+                    "models": models,
+                })
+            })
+            .collect();
+
+        let mut projects: Vec<String> = self
+            .records
+            .values()
+            .map(|r| r.project.clone())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let mut platforms: Vec<String> = self
+            .records
+            .values()
+            .map(|r| r.platform.clone())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        projects.sort();
+        platforms.sort();
+
+        let mut total_usd = 0.0;
+        let mut unpriced = 0i64;
+        for r in &rows {
+            let c = record::cost(
+                &r.model,
+                r.uncached_in,
+                if q.effective { 0 } else { r.cached_in },
+                r.out,
+                r.logged_usd,
+                &pricing,
+            );
+            match c {
+                Some(v) => total_usd += v,
+                None => unpriced += 1,
+            }
+        }
+
+        let mut recent_rows: Vec<&Record> = rows.clone();
+        recent_rows.sort_by(|a, b| {
+            b.timestamp
+                .partial_cmp(&a.timestamp)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then(b.line_no.cmp(&a.line_no))
+        });
+        let recent: Vec<Value> = recent_rows
+            .iter()
+            .take(q.recent_limit)
+            .map(|r| {
+                let c = record::cost(
+                    &r.model,
+                    r.uncached_in,
+                    r.cached_in,
+                    r.out,
+                    r.logged_usd,
+                    &pricing,
+                );
+                json!({
+                    "time": if r.timestamp > 0.0 { timeutil::hms_of(r.timestamp) } else { "--:--:--".to_string() },
+                    "platform": r.platform,
+                    "model": r.model,
+                    "project": r.project,
+                    "total": r.total(),
+                    "uncached_in": r.uncached_in,
+                    "cached_in": r.cached_in,
+                    "out": r.out,
+                    "credit": r.credit,
+                    "usd": r6o(c),
+                    "source_file": r.source_file,
+                    "line_no": r.line_no,
+                })
+            })
+            .collect();
+
+        json!({
+            "version": crate::VERSION,
+            "db_path": self.db_path.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(),
+            "revision": self.revision,
+            "generated_at": if self.last_scan > 0.0 { timeutil::hms_of(self.last_scan) } else { "--:--:--".to_string() },
+            "last_scan": self.last_scan,
+            "last_added": self.last_added,
+            "last_removed": self.last_removed,
+            "last_error": self.last_error.clone(),
+            "interval": self.conf.refresh_seconds,
+            "range": q.range.clone(),
+            "by": q.by.clone(),
+            "unit": q.unit.clone(),
+            "effective_only": q.effective,
+            "platform_filter": if q.platform.is_empty() { "all".to_string() } else { q.platform.clone() },
+            "project_filter": if q.project.is_empty() { "all".to_string() } else { q.project.clone() },
+            "total": total.to_json(),
+            "total_usd": r6(total_usd),
+            "unpriced_models": unpriced,
+            "total_credit": total.credit,
+            "priced_models": pricing.len(),
+            "records": rows.len(),
+            "duplicates": self.duplicates,
+            "bars": bars,
+            "recent": recent,
+            "daily": daily,
+            "projects": projects,
+            "platforms": platforms,
+            "sources": self.file_status().iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>(),
+        })
+    }
+}
+
+/// 全局共享状态：HTTP 线程与扫描线程共用。
+pub struct Shared {
+    pub live: Mutex<Live>,
+    pub hwnd: Mutex<isize>,
+    pub normal: Mutex<Option<(i32, i32, i32, i32)>>,
+    pub was_max: Mutex<bool>,
+    pub compact: Mutex<bool>,
+}
+
+impl Shared {
+    pub fn new(live: Live) -> Shared {
+        Shared {
+            live: Mutex::new(live),
+            hwnd: Mutex::new(0),
+            normal: Mutex::new(None),
+            was_max: Mutex::new(false),
+            compact: Mutex::new(false),
+        }
+    }
+}
+
+/// 后台扫描线程。
+pub fn spawn_scanner(shared: std::sync::Arc<Shared>) {
+    std::thread::spawn(move || loop {
+        let interval = {
+            let mut live = match shared.live.lock() {
+                Ok(v) => v,
+                Err(p) => p.into_inner(),
+            };
+            live.scan();
+            live.conf.refresh_seconds
+        };
+        std::thread::sleep(std::time::Duration::from_secs_f64(interval.max(0.5)));
+    });
+}

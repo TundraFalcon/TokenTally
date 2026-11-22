@@ -206,6 +206,29 @@ normalize(raw) -> UsageRecord   # 转成统一记录
 - 本地服务只监听 `127.0.0.1`，HTML 内嵌且无外部资源引用；最终构建时打进 exe，**不向用户交付 .html 文件**。
 - 项目名提取失败不得抛异常：记 `未归类` 并写一条 WARN。
 
+### 4.3 Rust 原生内核（v0.6.0）
+
+Python 版功能已完整移植到 `native/`，同一套数据口径用 Rust 重写，交付体积与启动延迟大幅下降。
+
+| 路径 | 职责 | 对应 Python |
+|------|------|-------------|
+| `native/src/main.rs` | 入口与 CLI（`--check`/`--dump`/`--dbinfo`/`--merge`/`--web`/`--compact`/`--selftest`） | `src/cli.py` |
+| `native/src/discover.rs` | 通配符路径发现、绝对化、项目名提取 | `discover.py` / `project.py` |
+| `native/src/adapters.rs` | Codex / WorkBuddy 行解析与指纹 | `adapters/` |
+| `native/src/store.rs` | 本地库（JSONL 追加写）、增量扫描、快照聚合 | `live.py` / `store_db.py` / `aggregate.py` |
+| `native/src/server.rs` | 手写 TcpListener 本地服务，路由与 Python 版一致 | `server.py` |
+| `native/src/ui.rs` + `win32.rs` | tao 窗口 + wry(WebView2)，整窗缩放与整窗 alpha | `desktop.py` |
+| `native/src/webview2.rs` | 内联 WebView2 加载器，运行时释放并转发导出函数 | — |
+| `native/build.rs` | windres 写入图标/版本资源（内置极简预处理器） | `tools/build_exe.py` |
+
+关键约束：
+
+- **指纹不变**：`SHA-1(platform|abspath|line_no|date|model|project|uncached|cached|out)`，WorkBuddy 省略 `project`；新旧库可互读、去重不重算。
+- **追加写**：Python 版每次全量重写本地库，Rust 版只追加新记录并单独维护 `*.state.json` 游标，写入成本由 O(全库) 降为 O(新增)。
+- **秒开**：启动时若 `*.state.json` 记录的记录数与库行数一致、且文件大小/修改时间未变，则只回放文件尾部 256 KB 重建适配器上下文，不重读历史；Codex 文件若在尾部窗口内没抓到 `turn_context`，自动退回全量解析，保证模型归属不错。
+- **单一资源**：HTML/配置/价目表用 `include_str!` 编进二进制；`WebView2Loader.dll` 内联后释放到 `%LOCALAPPDATA%\TokenTally\`，exe 仍是单文件。
+- 浮点消抖：快照里 `credit`/`usd` 统一保留 6 位小数，避免 HashMap 求和次序造成两次快照尾数不同。
+
 ---
 
 ## 5. 界面设计

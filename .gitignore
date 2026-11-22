@@ -13,6 +13,8 @@ tokentally.jsonl.tmp.*
 .workbuddy/
 dist/
 build/
+native/target/
+*.jsonl.state.json
 usage-panel.html
 *.log
 .DS_Store

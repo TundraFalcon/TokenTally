@@ -248,10 +248,11 @@ body.compact #compactWin{display:flex;flex-direction:column}
     if(n>=1e3)return (n/1e3).toFixed(1)+"K";
     return String(Math.round(n))}
   function usd(x){return x==null?"--":"$"+Number(x).toFixed(2)}
+  function norm(v){return (v&&v!=="undefined"&&v!=="null")?v:"all"}
   function q(){
-    return "range="+state.range+"&by="+state.by+"&unit="+state.unit+
-      "&platform="+encodeURIComponent(state.platform)+
-      "&project="+encodeURIComponent(state.project)+"&effective="+(state.effective?1:0);
+    return "range="+norm(state.range)+"&by="+norm(state.by)+"&unit="+norm(state.unit)+
+      "&platform="+encodeURIComponent(norm(state.platform))+
+      "&project="+encodeURIComponent(norm(state.project))+"&effective="+(state.effective?1:0);
   }
   function setGroup(id,v){
     var els=$(id).querySelectorAll("button");
@@ -424,8 +425,8 @@ body.compact #compactWin{display:flex;flex-direction:column}
         heartbeat(s);
         options($("platform"),s.platforms||[],"全部平台");
         options($("project"),s.projects||[],"全部项目");
-        state.platform=$("platform").value;
-        state.project=$("project").value;
+        state.platform=norm($("platform").value);
+        state.project=norm($("project").value);
         var changed=manual||s.revision!==state.rev||s.range!==state.range||
           s.by!==state.by||s.unit!==state.unit||s.platform_filter!==state.platform||
           s.project_filter!==state.project||s.effective_only!==state.effective;

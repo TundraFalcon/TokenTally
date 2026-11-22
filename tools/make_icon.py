@@ -21,31 +21,38 @@ OUT_DIR = os.path.join(ROOT, "assets")
 SIZES = (16, 24, 32, 48, 64, 128, 256)
 SS = 4
 
-# #185FA5 —— 与面板 Clinical 风格同一蓝色系；白色对比度约 6.4:1
-BG = (24, 95, 165)
+# 严格复刻「TokenTally 简约图标方案」widget 的第一个方案（三柱递降）：
+#   蓝底 #2563eb、圆角 22/100；三条白条 (x22,y26,56x14)/(x22,y45,40x14)/(x22,y64,24x14)，
+#   条自身圆角 7/100。全部按 100x100 画布归一化到 0..1。
+BG = (37, 99, 235)   # #2563eb
 BAR = (255, 255, 255)
 RADIUS = 0.22
+BAR_RADIUS = 0.07
 # 左对齐、长度递降的三条横条（归一化坐标 x0, x1, y0, y1）
 BARS = (
-    (0.20, 0.80, 0.30, 0.40),
-    (0.20, 0.66, 0.45, 0.55),
-    (0.20, 0.52, 0.60, 0.70),
+    (0.22, 0.78, 0.26, 0.40),
+    (0.22, 0.62, 0.45, 0.59),
+    (0.22, 0.46, 0.64, 0.78),
 )
 
 
 def _sample(fx, fy):
-    """归一化坐标采样，返回 (r, g, b, coverage)。圆角矩形决定外轮廓。"""
+    """归一化坐标采样，返回 (r, g, b, coverage)。圆角矩形决定外轮廓与横条。"""
+    if fx < 0.0 or fx > 1.0 or fy < 0.0 or fy > 1.0:
+        return 0, 0, 0, 0.0
     r = RADIUS
     nx = min(max(fx, r), 1.0 - r)
     ny = min(max(fy, r), 1.0 - r)
-    if (fx, fy) < (0.0, 0.0) or fx > 1.0 or fy > 1.0:
-        return 0, 0, 0, 0.0
     dx, dy = fx - nx, fy - ny
     if dx * dx + dy * dy > r * r:
         return 0, 0, 0, 0.0
+    br = BAR_RADIUS
     for x0, x1, y0, y1 in BARS:
         if x0 <= fx <= x1 and y0 <= fy <= y1:
-            return BAR[0], BAR[1], BAR[2], 1.0
+            cx = min(max(fx, x0 + br), x1 - br)
+            cy = min(max(fy, y0 + br), y1 - br)
+            if (fx - cx) ** 2 + (fy - cy) ** 2 <= br * br:
+                return BAR[0], BAR[1], BAR[2], 1.0
     return BG[0], BG[1], BG[2], 1.0
 
 

@@ -12,7 +12,7 @@
 - 修复：`load(manual,force)` 增加 force 标志，切换/精简窗换视图时强制重绘；忙碌时记 `state.pending`，本轮结束立即补发；精简窗切视图时触发 `load(true,true)` 即时拉取。所有筛选事件（range/by/unit/platform/project/effective）与刷新按钮均传 force。
 - 验证：22 项测试与 JS 语法通过。用原生 CDP（Node 22 全局 WebSocket）驱动真实 headless Edge 点击验证：首屏 261ms；点「日」221ms 内从 4.01B/10 柱切到 31.42M/2 柱；点「全部」715ms 恢复；按项目、$ 美元、精简窗切实时统计（8 行请求流）与切回（10 柱）均即时生效。
 - 重建与验收：exe（12.28 MB，SHA256 `75c24e8956250b43ec141206a8f954fffb25ef2b35a5505d9f0106e6ade2b3de`）`--selftest` 退出码 0（28,456 条记录）；对打包版再次 CDP 点击验证：日 35.13M/2 柱、全部 4.01B/10 柱、按项目标题切换、美元 $110.12、精简窗实时 8 行/柱状 10 柱，全部即时生效。
-- 提交：（待回填 v0.5.2）
+- 提交：`8959efb fix(v0.5.2)`
 
 - v0.5.1：修复柱状图偶尔空白。用户反馈「没有有效数据」；真实 headless Edge 抓取网络日志发现，第二次起请求为 `platform=undefined&project=undefined`，后端把字符串 `undefined` 当作合法平台过滤，records 归 0、图表空白。首次请求正常，故表现为「时有时无」。
 - 修复：前端 `q()` 与 `load()` 用 `norm()` 把 undefined/空值回退为 `all`；后端 `snapshot()` 仅当筛选值在合法集合内才过滤，否则不过滤。用真实库 28,371 条实测：undefined/空串/不存在的平台与项目均回退为全量，合法 Codex 筛选正常（1,990 条）。新增 1 项非法筛选值回归测试，22 项测试与 JS 语法检查通过。

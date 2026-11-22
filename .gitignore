@@ -4,6 +4,7 @@ __pycache__/
 logs/
 cache/
 tokentally.jsonl
+settings.json
 tokentally.jsonl.tmp
 tokentally.jsonl.tmp.*
 *.db

@@ -6,6 +6,16 @@
 > **何时别读**：路径与任务定位先读 `docs/AI工作流索引.md`
 > **关键词**：日志 / 当前态 / 证据
 
+## 2026-11-23
+
+- v0.5.6：精简窗整窗缩放 + 可调半透明 + 界面密度。用户要求「精简窗口要整个窗口一起缩小」「背景要有半透明度可以在设置里调节」「UI 紧凑一点」。
+- 先做可行性探针：pywebview 的 `transparent=True` 在带边框窗口下只让客户区变浅灰（WebView2 的 DefaultBackgroundColor 透明只到 WinForms 背景），CSS `backdrop-filter` 也无法穿透到桌面；对同一窗口加 `WS_EX_LAYERED` + `SetLayeredWindowAttributes(LWA_ALPHA,120)` 后截图能看到桌面透过，确认整窗 alpha 是唯一可行路径。
+- 实现：新增 `src/ui_settings.py`（偏好落盘，exe 目录不可写时回退 `%LOCALAPPDATA%\TokenTally`）；`src/desktop.py` 新增 `UiBridge`（`enter_compact`/`exit_compact`/`apply_alpha`/`load_settings`/`save_settings`）与 `set_window_alpha()`；模板新增设置面板（不透明度滑块 55%–100%、紧凑/舒适密度）、`body.oswin` 桌面版铺满布局、`body.cozy` 还原宽松间距。
+- 踩坑一：页面在启动时调缩窗，撞上窗口尚未显示的时序，`SetWindowPos` 把窗口压成系统最小跟踪尺寸 160×28，之后所有 resize 都失效。改为窗口尺寸由 `run_desktop` 创建时决定（读 `settings.json` 的 `compact`），地址带 `?oswin=1` 让页面先按桌面布局渲染，启动期不再缩窗。
+- 踩坑二：`pywebviewready` 可能早于本脚本注册，且早期注入的 `window.pywebview.api` 可能还没挂方法，`load_settings` 取不到就被静默跳过，设置永远不生效。桥接就绪判据改为「`api.load_settings` 是函数」，并 50ms 轮询兜底 6 秒。
+- 验收（真实 WebView 窗口，脚本驱动点击 + 截图）：1180×820 ↔ 320×470（客户区 304×431）；最大化 1936×1096 ↔ 320×470 ↔ 恢复最大化；分层样式实测置位；滑块 88%→55% 实时生效并落盘 `settings.json`；小窗启动首屏即 `body="oswin compact"` 且铺满；静态图 10 行、实时统计 8 行四列不截断。23 项测试通过。
+- 提交：（待回填 v0.5.6）
+
 ## 2026-11-22
 
 - v0.5.5：图标校准。用户引用最初的「TokenTally 简约图标方案」widget 说「换这一版的第一个」，要求严格用第一稿的三柱递降，而非 v0.5.4 我自行发挥的偏暗蓝（#185FA5）与不同布局。从会话记录还原该 widget 原始 SVG：蓝底 `#2563eb`、圆角 22；三条白条 (x22,y26,56×14)/(x22,y45,40×14)/(x22,y64,24×14)，条自身圆角 7，100×100 画布。
@@ -80,6 +90,10 @@
 - 实例状态：纯 CLI 草稿阶段，无 GUI 实例。
 
 ## 设计章节
+
+### §7 精简窗为何改用 Win32 分层窗口而非 CSS 透明
+
+目标是「整扇窗口缩小 + 背景半透明可调」。CSS 侧两条路都试过：`transparent=True` 在 Windows 带边框窗口下只把 WebView2 背景设为透明，露出的是 WinForms 窗体背景（实测客户区为不透明浅灰），桌面并不会透出来；`backdrop-filter: blur()` 只能模糊同一合成层里的内容，无法穿透到桌面。窗口级 alpha 才是可调半透明的正解：`GetWindowLongW(GWL_EXSTYLE)` 上加 `WS_EX_LAYERED`，再用 `SetLayeredWindowAttributes(hwnd, 0, a*255, LWA_ALPHA)` 设整体透明度，滑块直接改这个字节。分层样式一旦加上就保留（退出时置 255），避免反复增删样式导致闪烁与重新合成。
 
 ### §6 为何用 DIB 而非 PNG 压缩 ICO
 

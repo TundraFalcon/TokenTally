@@ -10,6 +10,7 @@
   --cached:#93b4f5; --uncached:#2563eb; --out:#10b981;
   --ok:#0f9d58; --warn:#b45309; --warn-bg:#fef3c7; --err:#dc2626;
   --row:rgba(255,255,255,.72); --shadow:0 4px 14px rgba(15,23,42,.06);
+  --alpha:.88;
   --c0:#2563eb;--c1:#7c3aed;--c2:#db2777;--c3:#ea580c;--c4:#ca8a04;--c5:#16a34a;
   --c6:#0891b2;--c7:#4f46e7;--c8:#9333ea;--c9:#e11d48;--c10:#65a30d;--c11:#0d9488;
 }
@@ -25,60 +26,60 @@
 }
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);
-  font:14px/1.5 system-ui,-apple-system,"Segoe UI","Microsoft YaHei UI",Roboto,sans-serif}
-.wrap{max-width:1120px;margin:0 auto;padding:22px 20px 64px}
-.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;
-  padding:10px 0 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
-.brand{font-weight:700;letter-spacing:.02em;font-size:16px}
-.sub{color:var(--dim);font-size:12px;margin-top:2px}
-.status{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--dim);
+  font:13px/1.45 system-ui,-apple-system,"Segoe UI","Microsoft YaHei UI",Roboto,sans-serif}
+.wrap{max-width:1120px;margin:0 auto;padding:16px 16px 44px}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:7px 0 9px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.brand{font-weight:700;letter-spacing:.02em;font-size:15px}
+.sub{color:var(--dim);font-size:11.5px;margin-top:2px}
+.status{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--dim);
   font-variant-numeric:tabular-nums}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--dim);flex:none}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--dim);flex:none}
 .dot.live{background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 18%,transparent)}
 .dot.busy{background:var(--out)}
 .dot.err{background:var(--err)}
-.controls{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:14px 0 4px}
-.group{display:flex;gap:4px;align-items:center}
+.controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0 2px}
+.group{display:flex;gap:3px;align-items:center}
 button,select{font:inherit;color:var(--fg);background:var(--panel);
-  border:1px solid var(--line);border-radius:8px;padding:5px 10px;cursor:pointer}
+  border:1px solid var(--line);border-radius:7px;padding:4px 9px;cursor:pointer}
 button:hover,select:hover{border-color:var(--dim)}
 button.on{background:var(--uncached);color:#fff;border-color:var(--uncached)}
 button.primary{background:var(--fg);color:var(--bg);border-color:var(--fg)}
 button:focus-visible,select:focus-visible{outline:2px solid var(--uncached);outline-offset:2px}
-.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:14px}
-.tile{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:10px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:9px 12px;
   box-shadow:var(--shadow);transform:translateY(-1px)}
-.tile .k{color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.06em}
-.tile .v{font-size:23px;font-weight:600;margin-top:4px;font-variant-numeric:tabular-nums}
-.tile .n{color:var(--dim);font-size:12px;margin-top:2px;font-variant-numeric:tabular-nums}
-.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;
-  padding:14px 16px;margin-top:12px}
-.panel h2{font-size:14px;margin:0;font-weight:600}
-.panel .hint{color:var(--dim);font-size:12px;margin-top:2px}
-.legend{display:flex;flex-wrap:wrap;gap:12px;margin:10px 0 6px;font-size:12px;color:var(--dim);
+.tile .k{color:var(--dim);font-size:10.5px;text-transform:uppercase;letter-spacing:.06em}
+.tile .v{font-size:20px;font-weight:600;margin-top:2px;font-variant-numeric:tabular-nums}
+.tile .n{color:var(--dim);font-size:11.5px;margin-top:1px;font-variant-numeric:tabular-nums}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:9px;
+  padding:11px 13px;margin-top:10px}
+.panel h2{font-size:13.5px;margin:0;font-weight:600}
+.panel .hint{color:var(--dim);font-size:11.5px;margin-top:2px}
+.legend{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 4px;font-size:11.5px;color:var(--dim);
   font-variant-numeric:tabular-nums}
 .legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:0}
-.rows{display:flex;flex-direction:column;gap:6px;margin-top:8px}
-.row{display:grid;grid-template-columns:minmax(120px,190px) minmax(120px,1fr) 88px 84px;
-  gap:10px;align-items:center;padding:7px 9px;border-radius:8px;
+.rows{display:flex;flex-direction:column;gap:5px;margin-top:6px}
+.row{display:grid;grid-template-columns:minmax(104px,180px) minmax(120px,1fr) 80px 76px;
+  gap:8px;align-items:center;padding:5px 8px;border-radius:7px;
   background:var(--row);border:1px solid var(--line);
-  box-shadow:var(--shadow);transform:translateY(-1px);min-height:38px}
-.row .label{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.track{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--bg);
+  box-shadow:var(--shadow);transform:translateY(-1px);min-height:32px}
+.row .label{font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.track{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--bg);
   border:1px solid var(--line)}
 .seg{height:100%;flex:none;transition:width .18s linear}
 .seg.cached{background:var(--cached)} .seg.uncached{background:var(--uncached)}
 .seg.out{background:var(--out)}
-.val,.usd{text-align:right;font-variant-numeric:tabular-nums;font-size:12px}
+.val,.usd{text-align:right;font-variant-numeric:tabular-nums;font-size:11.5px}
 .usd{color:var(--dim)}
 /* ---- 项目/平台下钻：点击柱展开模型占比，默认折叠 ---- */
 .rowwrap{border-radius:8px}
 .row.expander{cursor:pointer}
 .caret{display:inline-block;width:11px;margin-right:3px;color:var(--dim);font-size:10px}
-.subrows{margin:3px 0 5px 16px;padding:5px 8px;border-left:2px solid var(--line);
-  display:flex;flex-direction:column;gap:3px}
+.subrows{margin:2px 0 4px 14px;padding:4px 7px;border-left:2px solid var(--line);
+  display:flex;flex-direction:column;gap:2px}
 .subrow{display:grid;grid-template-columns:minmax(90px,1fr) minmax(60px,1.2fr) 46px 70px;
-  gap:8px;align-items:center;font-size:11px;color:var(--dim)}
+  gap:8px;align-items:center;font-size:10.5px;color:var(--dim)}
 .subrow .smodel{color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .subrow .strack{height:6px;border-radius:3px;background:var(--bg);overflow:hidden;
   border:1px solid var(--line)}
@@ -86,21 +87,21 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--uncached);outl
 .subrow .spct,.subrow .sval{text-align:right;font-variant-numeric:tabular-nums}
 .subrow .sval{color:var(--fg);font-weight:600}
 .reqhead,.reqrow{display:grid;grid-template-columns:68px minmax(100px,1.3fr) minmax(80px,1fr) 130px 72px 72px;
-  gap:8px;align-items:center;font-size:12px}
-.reqhead{color:var(--dim);padding:4px 9px 2px;font-size:11px;text-transform:uppercase;letter-spacing:.04em}
-.reqrow{padding:6px 9px;border-radius:8px;background:var(--row);border:1px solid var(--line);
+  gap:8px;align-items:center;font-size:11.5px}
+.reqhead{color:var(--dim);padding:3px 8px 2px;font-size:10.5px;text-transform:uppercase;letter-spacing:.04em}
+.reqrow{padding:4px 8px;border-radius:7px;background:var(--row);border:1px solid var(--line);
   box-shadow:var(--shadow);transform:translateY(-1px)}
 .reqrow .mono,.reqrow .money{font-variant-numeric:tabular-nums;text-align:right}
 .reqrow .money{color:var(--dim)}
 .reqrow .credit{color:var(--warn);text-align:right;font-variant-numeric:tabular-nums}
 .reqrow .model{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .reqrow .proj{color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.reqs{display:flex;flex-direction:column;gap:5px;margin-top:4px}
+.reqs{display:flex;flex-direction:column;gap:4px;margin-top:3px}
 @media(max-width:760px){
   .reqhead,.reqrow{grid-template-columns:58px minmax(70px,1fr) 96px 60px 60px}
   .reqhead span:nth-child(3),.reqrow .proj{display:none}
 }
-.daily{display:flex;align-items:flex-end;gap:3px;height:190px;padding:10px 16px 0;
+.daily{display:flex;align-items:flex-end;gap:3px;height:150px;padding:8px 12px 0;
   border-bottom:1px solid var(--line)}
 .dbar{flex:1;min-width:4px;display:flex;flex-direction:column;justify-content:flex-end;
   height:100%;position:relative}
@@ -110,23 +111,29 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--uncached);outl
   background:var(--fg);color:var(--bg);font-size:11px;padding:4px 7px;border-radius:5px;
   white-space:nowrap;z-index:2}
 .dbar:hover .tip{display:block}
-.days{display:flex;justify-content:space-between;color:var(--dim);font-size:11px;
-  margin-top:6px;padding:0 16px}
-.foot{color:var(--dim);font-size:12px;margin-top:14px;line-height:1.7}
+.days{display:flex;justify-content:space-between;color:var(--dim);font-size:10.5px;
+  margin-top:5px;padding:0 12px}
+.foot{color:var(--dim);font-size:11.5px;margin-top:10px;line-height:1.6}
 .warn{color:var(--warn);background:var(--warn-bg);border-radius:6px;padding:4px 8px;display:inline-block}
 .empty{color:var(--dim);font-size:13px;padding:18px 0;text-align:center}
-/* ---- 精简浮窗：小尺寸毛玻璃窗体、不透明柱体、贴边吸附 ---- */
+/* ---- 精简浮窗：网页版为小卡片；桌面版整窗缩小 + 分层窗口半透明 ---- */
 body.compact{background:transparent}
 body.compact .wrap{display:none}
 #compactWin{display:none;position:fixed;left:0;top:0;width:260px;height:360px;
   max-width:calc(100vw - 8px);max-height:calc(100vh - 8px);
   border-radius:12px;overflow:hidden;z-index:80;color:var(--fg);
-  background:rgba(247,248,250,.55);border:1px solid rgba(255,255,255,.5);
+  background:rgba(247,248,250,var(--alpha));border:1px solid rgba(255,255,255,.5);
   box-shadow:0 12px 32px rgba(15,23,42,.24);
   -webkit-backdrop-filter:blur(14px) saturate(1.3);backdrop-filter:blur(14px) saturate(1.3)}
 @media (prefers-color-scheme:dark){
-  #compactWin{background:rgba(23,26,33,.5);border-color:rgba(255,255,255,.1)}
+  #compactWin{background:rgba(23,26,33,var(--alpha));border-color:rgba(255,255,255,.1)}
 }
+/* 桌面版：窗口本身被缩到紧凑尺寸，卡片铺满客户区，透明度交给 Win32 分层窗口 */
+body.oswin{background:var(--bg)}
+body.oswin #compactWin{left:0;top:0;width:100vw;height:100vh;
+  max-width:none;max-height:none;border-radius:0;border:0;box-shadow:none;
+  background:var(--bg);-webkit-backdrop-filter:none;backdrop-filter:none}
+body.oswin #compactHead{cursor:default}
 body.compact #compactWin{display:flex;flex-direction:column}
 #compactWin.snap{transition:left .16s ease,top .16s ease,width .16s ease,height .16s ease}
 #compactHead{cursor:move;user-select:none;border-bottom:1px solid rgba(128,128,128,.18);
@@ -137,6 +144,12 @@ body.compact #compactWin{display:flex;flex-direction:column}
   font-size:11px;min-width:0}
 #compactMeta{font-weight:400;color:var(--dim);font-variant-numeric:tabular-nums}
 #compactHead button{padding:2px 6px;font-size:10px;border-radius:6px;flex:none}
+.cheadBtns{display:flex;gap:4px;flex:none}
+.cpanel{display:flex;align-items:center;gap:6px;padding:0 9px 7px;flex:none;
+  font-size:10.5px;color:var(--dim)}
+.cpanel[hidden]{display:none}
+.cpanel input[type=range]{flex:1;min-width:0;height:14px;accent-color:var(--uncached)}
+.cpanel output{font-variant-numeric:tabular-nums;min-width:30px;text-align:right}
 .ctabs{display:flex;gap:4px;padding:0 9px 7px}
 .ctabs button{flex:1;padding:3px 4px;font-size:11px;border-radius:6px;
   background:rgba(128,128,128,.1)}
@@ -144,7 +157,7 @@ body.compact #compactWin{display:flex;flex-direction:column}
 #compactBody{flex:1;min-height:0;overflow:auto;padding:8px 9px}
 #compactRows{padding:0 3px}
 #compactBody .empty{padding:10px 0;font-size:11px}
-#compactRows .row{display:grid;grid-template-columns:74px minmax(24px,1fr) 52px;
+#compactRows .row{display:grid;grid-template-columns:92px minmax(24px,1fr) 52px;
   gap:6px;align-items:center;padding:4px 5px;min-height:26px;border-radius:6px;
   background:transparent;box-shadow:none;transform:none;
   border-color:rgba(128,128,128,.14);font-size:11px}
@@ -169,6 +182,32 @@ body.compact #compactWin{display:flex;flex-direction:column}
   .row{grid-template-columns:minmax(90px,1fr) minmax(80px,1fr) 70px 60px;gap:6px}
   .tile .v{font-size:19px}
 }
+/* ---- 界面设置 ---- */
+.settings{margin-top:8px}
+.srow{display:grid;grid-template-columns:128px 1fr auto;gap:10px;align-items:center;
+  margin-top:9px;font-size:12px}
+.srow input[type=range]{width:100%;height:16px;accent-color:var(--uncached)}
+.srow output{font-variant-numeric:tabular-nums;color:var(--dim);min-width:38px;text-align:right}
+.snote{color:var(--dim);font-size:11px;line-height:1.4}
+@media(max-width:760px){.srow{grid-template-columns:1fr;gap:5px}}
+/* ---- 界面密度：「舒适」还原较大行距；默认紧凑 ---- */
+body.cozy{font-size:14px;line-height:1.5}
+body.cozy .wrap{padding:22px 20px 64px}
+body.cozy .bar{padding:10px 0 12px;gap:12px}
+body.cozy .brand{font-size:16px}
+body.cozy .sub,body.cozy .status{font-size:12px}
+body.cozy .controls{gap:14px;margin:14px 0 4px}
+body.cozy button,body.cozy select{padding:5px 10px;border-radius:8px}
+body.cozy .tiles{gap:10px;margin-top:14px}
+body.cozy .tile{padding:12px 14px}
+body.cozy .tile .v{font-size:23px}
+body.cozy .panel{padding:14px 16px;margin-top:12px}
+body.cozy .row{min-height:38px;padding:7px 9px;gap:10px;
+  grid-template-columns:minmax(120px,190px) minmax(120px,1fr) 88px 84px}
+body.cozy .track{height:12px;border-radius:6px}
+body.cozy .reqrow{padding:6px 9px}
+body.cozy .daily{height:190px;padding:10px 16px 0}
+body.cozy .days{padding:0 16px}
 </style>
 </head>
 <body>
@@ -198,6 +237,25 @@ body.compact #compactWin{display:flex;flex-direction:column}
     <label class="status" style="cursor:pointer"><input type="checkbox" id="effective"> 仅有效用量</label>
     <button class="primary" id="refresh">刷新</button>
     <button id="compactOpen">精简窗</button>
+    <button id="settingsToggle" aria-expanded="false">设置</button>
+  </div>
+
+  <div class="panel settings" id="settingsPanel" hidden>
+    <h2>界面设置</h2>
+    <div class="srow">
+      <label for="alpha">精简窗背景不透明度</label>
+      <input type="range" id="alpha" min="55" max="100" step="1" value="88">
+      <output id="alphaVal" for="alpha">88%</output>
+    </div>
+    <div class="srow">
+      <span>界面密度</span>
+      <div class="group" id="densityGroup">
+        <button data-v="compact" type="button" class="on">紧凑</button>
+        <button data-v="cozy" type="button">舒适</button>
+      </div>
+      <span class="snote">紧凑压缩行高与留白，适合常驻小窗</span>
+    </div>
+    <div class="hint" id="settingsNote">设置自动保存。半透明度对桌面窗口版（exe）整窗生效；网页版仅影响浮窗卡片。</div>
   </div>
 
   <div class="tiles">
@@ -239,11 +297,19 @@ body.compact #compactWin{display:flex;flex-direction:column}
 <div id="compactWin" role="dialog" aria-label="TokenTally 精简浮窗">
   <div id="compactHead">
     <div class="cheadRow"><b>TokenTally <span id="compactMeta"></span></b>
-      <button id="compactBack" type="button">返回</button></div>
+      <span class="cheadBtns">
+        <button id="compactSettings" type="button" title="背景不透明度" aria-label="背景不透明度">⚙</button>
+        <button id="compactBack" type="button">返回</button>
+      </span></div>
     <div class="ctabs" id="compactTabs">
       <button data-v="bars" type="button" class="on">统计图</button>
       <button data-v="recent" type="button">实时统计</button>
     </div>
+  </div>
+  <div class="cpanel" id="compactSettingsPanel" hidden>
+    <label for="calpha">背景不透明度</label>
+    <input type="range" id="calpha" min="55" max="100" step="1" value="88">
+    <output id="calphaVal">88%</output>
   </div>
   <div id="compactBody">
     <div class="rows" id="compactRows"></div>
@@ -253,11 +319,40 @@ body.compact #compactWin{display:flex;flex-direction:column}
 <script>
 (function(){
   "use strict";
+  var params=new URLSearchParams(location.search);
+  // 桌面窗口版由 Python 在地址上带 oswin=1：先按桌面布局渲染，不等桥接就绪
+  var deskBoot=params.has("oswin");
   var state={range:"all",by:"model",unit:"token",platform:"all",project:"all",effective:false,
-    compact:new URLSearchParams(location.search).has("compact")||localStorage.getItem("tt_compact")==="1",
-    compactView:(new URLSearchParams(location.search).get("view")||
-      localStorage.getItem("tt_compact_view"))==="recent"?"recent":"bars",
-    rev:-1,timer:null,busy:false,pending:false,last:null,expanded:{}};
+    // 启动模式只认 URL 参数：桌面版窗口尺寸由 Python 先定好，页面内不再缩窗
+    compact:params.has("compact"),
+    osSized:params.has("compact"),
+    compactView:(params.get("view")||localStorage.getItem("tt_compact_view"))==="recent"?"recent":"bars",
+    desktop:deskBoot,rev:-1,timer:null,busy:false,pending:false,last:null,expanded:{}};
+  if(deskBoot)document.body.classList.add("oswin");
+  // pywebview 桥接只在桌面窗口版存在；网页版全部降级为卡片浮窗。
+  var api=(window.pywebview&&window.pywebview.api)||null;
+  var prefs={alpha:.88,density:"compact"};
+  function apiReady(){
+    var a=window.pywebview&&window.pywebview.api;
+    // 早期注入的 api 可能还没挂上方法，等到有 load_settings 才算真正就绪
+    return a&&typeof a.load_settings==="function"?a:null;
+  }
+  function whenBridge(cb){
+    api=apiReady();
+    if(api){cb();return}
+    var done=false,tries=0;
+    function fire(){
+      var a=apiReady();
+      if(done||!a)return;
+      api=a;done=true;clearInterval(iv);cb();
+    }
+    // pywebviewready 有可能早于本脚本注册，用轮询兜底（最多 6 秒）
+    var iv=setInterval(function(){
+      tries++;fire();
+      if(tries>120)clearInterval(iv);
+    },50);
+    window.addEventListener("pywebviewready",fire);
+  }
   var $=function(id){return document.getElementById(id)};
   function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){
     return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
@@ -405,6 +500,8 @@ body.compact #compactWin{display:flex;flex-direction:column}
       " · "+(view==="bars"?s.bars.length:(s.recent||[]).length)+" 项";
     var tabs=$("compactTabs").querySelectorAll("button");
     for(var i=0;i<tabs.length;i++)tabs[i].classList.toggle("on",tabs[i].dataset.v===view);
+    // 桌面版窗口已由桥接固定尺寸，卡片铺满客户区，无需再算宽高与吸附。
+    if(document.body.classList.contains("oswin"))return;
     var win=$("compactWin"),r=win.getBoundingClientRect();
     applyCompactSize(view==="bars"?s.bars.length:(s.recent||[]).length);
     applyPos({x:r.left,y:r.top});
@@ -522,6 +619,7 @@ body.compact #compactWin{display:flex;flex-direction:column}
     var win=$("compactWin"),head=$("compactHead"),dragging=false,sx=0,sy=0,ox=0,oy=0;
     head.addEventListener("pointerdown",function(e){
       if(e.target.closest("button"))return;
+      if(document.body.classList.contains("oswin"))return; // 桌面版用系统标题栏拖动
       dragging=true;win.classList.remove("snap");sx=e.clientX;sy=e.clientY;
       var r=win.getBoundingClientRect();ox=r.left;oy=r.top;
       head.setPointerCapture(e.pointerId);
@@ -554,35 +652,127 @@ body.compact #compactWin{display:flex;flex-direction:column}
     });
     window.addEventListener("resize",function(){
       if(!state.compact)return;
+      if(document.body.classList.contains("oswin"))return;
       var n=state.last?(state.compactView==="bars"?state.last.bars.length:
         (state.last.recent||[]).length):8;
       applyCompactSize(n);
       var r=win.getBoundingClientRect();applyPos({x:r.left,y:r.top});
     });
   }
+  // 网页版：卡片浮窗按内容自适应并吸附边缘
+  function layoutCard(){
+    var win=$("compactWin");win.classList.remove("snap");
+    var n=state.last?(state.compactView==="bars"?state.last.bars.length:
+      (state.last.recent||[]).length):8;
+    applyCompactSize(n);
+    var pos=null;
+    try{pos=JSON.parse(localStorage.getItem("tt_compact_pos")||"null")}catch(e){pos=null}
+    if(!pos)pos={x:Math.max(0,window.innerWidth-win.offsetWidth),
+      y:Math.max(0,window.innerHeight-win.offsetHeight)};
+    applyPos(pos);
+    renderCompact(state.last);
+    requestAnimationFrame(function(){win.classList.add("snap")});
+  }
   function setCompact(on){
     state.compact=on;
     document.body.classList.toggle("compact",on);
-    localStorage.setItem("tt_compact",on?"1":"0");
-    if(on){
-      var win=$("compactWin");win.classList.remove("snap");
-      var n=state.last?(state.compactView==="bars"?state.last.bars.length:
-        (state.last.recent||[]).length):8;
-      applyCompactSize(n);
-      var saved=localStorage.getItem("tt_compact_pos");
-      var pos=saved?JSON.parse(saved):{x:Math.max(0,window.innerWidth-win.offsetWidth),
-        y:Math.max(0,window.innerHeight-win.offsetHeight)};
-      applyPos(pos);
-      renderCompact(state.last);
-      requestAnimationFrame(function(){win.classList.add("snap")});
+    if(!api)localStorage.setItem("tt_compact",on?"1":"0");
+    if(!on){
+      document.body.classList.remove("oswin");
+      if(api){
+        if(state.osSized)api.exit_compact();
+        savePrefs();
+      }
+      state.osSized=false;
+      return;
     }
+    if(api||state.desktop){
+      // 桌面版：整扇窗口缩到紧凑尺寸，半透明由 Win32 分层窗口负责
+      state.desktop=true;
+      document.body.classList.add("oswin");
+      var cw=$("compactWin");
+      // 清掉卡片模式写入的行内宽高与位置，让 100vw/100vh 铺满客户区
+      cw.style.width=cw.style.height=cw.style.left=cw.style.top="";
+      renderCompact(state.last);
+      if(!api)return;               // 桥接未就绪：先按桌面布局渲染，就绪后再缩窗
+      savePrefs();                  // 记住模式，下次启动直接以小窗开场
+      if(state.osSized)return;      // 启动时窗口已经是小窗，无需再缩
+      api.enter_compact(320,470).then(function(r){
+        if(r&&r.ok!==false){state.osSized=true;return}
+        document.body.classList.remove("oswin");layoutCard();
+      }).catch(function(){document.body.classList.remove("oswin");layoutCard()});
+      return;
+    }
+    document.body.classList.remove("oswin");
+    layoutCard();
+  }
+  // ---- 界面偏好：半透明度与密度，网页版存 localStorage，桌面版另存 settings.json ----
+  function applyAlpha(a,live){
+    a=Math.min(1,Math.max(.55,Number(a)||.88));
+    prefs.alpha=a;
+    document.documentElement.style.setProperty("--alpha",a.toFixed(2));
+    var pct=Math.round(a*100);
+    ["alpha","calpha"].forEach(function(id){var el=$(id);if(el)el.value=pct});
+    $("alphaVal").textContent=pct+"%";
+    $("calphaVal").textContent=pct+"%";
+    if(live&&api&&state.compact&&api.apply_alpha)api.apply_alpha(a);
+  }
+  function applyDensity(d){
+    prefs.density=d==="cozy"?"cozy":"compact";
+    document.body.classList.toggle("cozy",prefs.density==="cozy");
+    setGroup("densityGroup",prefs.density);
+  }
+  function savePrefs(){
+    var data={alpha:prefs.alpha,density:prefs.density,compact:!!(api&&state.compact)};
+    try{localStorage.setItem("tt_prefs",JSON.stringify(data))}catch(e){}
+    if(api&&api.save_settings)api.save_settings(data);
+  }
+  function loadLocalPrefs(){
+    var raw=null;
+    try{raw=JSON.parse(localStorage.getItem("tt_prefs")||"null")}catch(e){raw=null}
+    applyAlpha(raw&&raw.alpha!=null?raw.alpha:.88,false);
+    applyDensity(raw&&raw.density?raw.density:"compact");
   }
   $("compactOpen").addEventListener("click",function(){setCompact(true)});
   $("compactBack").addEventListener("click",function(){setCompact(false)});
   initDrag();
   bindExpand($("rows"));
   bindExpand($("compactRows"));
+  $("settingsToggle").addEventListener("click",function(){
+    var panel=$("settingsPanel"),open=panel.hidden;
+    panel.hidden=!open;
+    this.setAttribute("aria-expanded",open?"true":"false");
+    this.classList.toggle("on",open);
+  });
+  ["alpha","calpha"].forEach(function(id){
+    $(id).addEventListener("input",function(e){applyAlpha(Number(e.target.value)/100,true)});
+    $(id).addEventListener("change",function(){savePrefs()});
+  });
+  $("compactSettings").addEventListener("click",function(){
+    var panel=$("compactSettingsPanel"),open=panel.hidden;
+    panel.hidden=!open;
+    this.classList.toggle("on",open);
+  });
+  $("densityGroup").addEventListener("click",function(e){
+    var b=e.target.closest("button");if(!b)return;
+    applyDensity(b.dataset.v);savePrefs();
+  });
+  loadLocalPrefs();
   setCompact(state.compact);
+  // 桌面版桥接就绪后接管：读盘上的偏好，并按桌面模式重排窗口
+  whenBridge(function(){
+    if(!api||!api.load_settings)return;
+    api.load_settings().then(function(s){
+      if(!s)return;
+      if(s.alpha!=null)applyAlpha(s.alpha,true);
+      if(s.density)applyDensity(s.density);
+      if(state.compact)setCompact(true);
+    }).catch(function(){});
+  });
+  // 网页版没有桥接：沿用上次的精简窗开关
+  setTimeout(function(){
+    if(!api&&!state.desktop&&localStorage.getItem("tt_compact")==="1")setCompact(true);
+  },1200);
   ["range","by","unit"].forEach(function(k){
     $(k+"Group").addEventListener("click",function(e){
       var b=e.target.closest("button");if(!b)return;

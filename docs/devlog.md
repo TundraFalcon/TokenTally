@@ -8,6 +8,12 @@
 
 ## 2026-11-22
 
+- v0.5.2：修复切换筛选后图表不立即更新。用户反馈「要实时更新，切换也要实时更新」。用 Node 复现 `changed` 判断缺陷：切换时 state 已更新为新筛选值，服务端返回的 s 同值，`s.range!==state.range` 为 false，加上 revision 未变 → `changed=false` → 不重绘，图表停留在旧视图。另发现轮询中的切换会被 `if(state.busy)return` 丢弃；精简窗切「实时统计」只用缓存 `state.last` 不拉新数据。
+- 修复：`load(manual,force)` 增加 force 标志，切换/精简窗换视图时强制重绘；忙碌时记 `state.pending`，本轮结束立即补发；精简窗切视图时触发 `load(true,true)` 即时拉取。所有筛选事件（range/by/unit/platform/project/effective）与刷新按钮均传 force。
+- 验证：22 项测试与 JS 语法通过。用原生 CDP（Node 22 全局 WebSocket）驱动真实 headless Edge 点击验证：首屏 261ms；点「日」221ms 内从 4.01B/10 柱切到 31.42M/2 柱；点「全部」715ms 恢复；按项目、$ 美元、精简窗切实时统计（8 行请求流）与切回（10 柱）均即时生效。
+- 重建与验收：exe（12.28 MB，SHA256 `75c24e8956250b43ec141206a8f954fffb25ef2b35a5505d9f0106e6ade2b3de`）`--selftest` 退出码 0（28,456 条记录）；对打包版再次 CDP 点击验证：日 35.13M/2 柱、全部 4.01B/10 柱、按项目标题切换、美元 $110.12、精简窗实时 8 行/柱状 10 柱，全部即时生效。
+- 提交：（待回填 v0.5.2）
+
 - v0.5.1：修复柱状图偶尔空白。用户反馈「没有有效数据」；真实 headless Edge 抓取网络日志发现，第二次起请求为 `platform=undefined&project=undefined`，后端把字符串 `undefined` 当作合法平台过滤，records 归 0、图表空白。首次请求正常，故表现为「时有时无」。
 - 修复：前端 `q()` 与 `load()` 用 `norm()` 把 undefined/空值回退为 `all`；后端 `snapshot()` 仅当筛选值在合法集合内才过滤，否则不过滤。用真实库 28,371 条实测：undefined/空串/不存在的平台与项目均回退为全量，合法 Codex 筛选正常（1,990 条）。新增 1 项非法筛选值回归测试，22 项测试与 JS 语法检查通过。
 - 重建与验收：exe（12.28 MB，SHA256 `93c81194…64e0d1f`）`--selftest` 退出码 0（28,396 条记录）；真实 headless Edge 连续 5 次渲染全部有 10 个柱体、总量 4.00B、无空提示；网络日志仅见 `platform=all&project=all`，不再出现 `undefined`。
@@ -58,6 +64,10 @@
 ### §1 项目分类提取的两种模式
 
 WorkBuddy 的目录名有两种形态：`h-token totaly` / `h-DevShield` 这类直接编码项目路径，以及 `c-Users-hp-WorkBuddy-2026-11-03-23-12-04` 这类带时间戳的临时会话。最初统一按 `-` 取末段，导致时间戳目录被切成 `28` / `06` 等无意义数字。修正为先用正则剥掉末尾的 `YYYY-MM-DD-HH-MM-SS` 时间戳，再取业务末段，时间戳型目录统一归为 `WorkBuddy`。
+
+### §4 切换筛选为何不重绘
+
+前端 `state` 与服务端快照 `s` 在切换后是同一个新值，`changed` 用 `s.range!==state.range` 这类比较判断「是否需要重绘」必然为 false；只有 revision 变化时才会偶然重绘。解决方式是显式传入 force 标志——切换是用户主动动作，必须无条件重绘，不能依赖字段差分。轮询中用 pending 队列补发被 busy 门控挡掉的切换，避免操作丢失。精简窗的实时统计视图要主动拉新数据，而非复用缓存快照。
 
 ### §3 筛选值 undefined 为何导致空图表
 

@@ -238,7 +238,7 @@ body.compact #compactWin{display:flex;flex-direction:column}
     compact:new URLSearchParams(location.search).has("compact")||localStorage.getItem("tt_compact")==="1",
     compactView:(new URLSearchParams(location.search).get("view")||
       localStorage.getItem("tt_compact_view"))==="recent"?"recent":"bars",
-    rev:-1,timer:null,busy:false,last:null};
+    rev:-1,timer:null,busy:false,pending:false,last:null};
   var $=function(id){return document.getElementById(id)};
   function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){
     return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
@@ -415,8 +415,9 @@ body.compact #compactWin{display:flex;flex-direction:column}
     $("heartbeat").textContent=txt;
     $("dot").className="dot "+(s.last_error?"err":(s.last_added?"busy":"live"));
   }
-  function load(manual){
-    if(state.busy)return;
+  function load(manual,force){
+    // 轮询中又有切换：记下脏标记，本轮结束后立刻补发，不能丢弃用户操作。
+    if(state.busy){if(force)state.pending=true;return}
     state.busy=true;
     fetch((manual?"/api/refresh?":"/api/snapshot?")+q(),
       {method:manual?"POST":"GET"})
@@ -427,7 +428,9 @@ body.compact #compactWin{display:flex;flex-direction:column}
         options($("project"),s.projects||[],"全部项目");
         state.platform=norm($("platform").value);
         state.project=norm($("project").value);
-        var changed=manual||s.revision!==state.rev||s.range!==state.range||
+        // force（切换/精简窗换视图）必须重绘：此时 s 的筛选值与已更新的 state
+        // 相等，单靠字段比对会误判为「无变化」而停留在旧视图。
+        var changed=force||manual||s.revision!==state.rev||s.range!==state.range||
           s.by!==state.by||s.unit!==state.unit||s.platform_filter!==state.platform||
           s.project_filter!==state.project||s.effective_only!==state.effective;
         if(changed){render(s);state.rev=s.revision;state.range=s.range;state.by=s.by;
@@ -437,7 +440,8 @@ body.compact #compactWin{display:flex;flex-direction:column}
       .catch(function(e){$("heartbeat").textContent="连接失败："+e.message;
         $("dot").className="dot err"})
       .finally(function(){state.busy=false;clearTimeout(state.timer);
-        state.timer=setTimeout(function(){load(false)},2000)});
+        if(state.pending){state.pending=false;load(true,true)}
+        else state.timer=setTimeout(function(){load(false)},2000)});
   }
   function applyPos(pos){
     var win=$("compactWin"),p=snapPos(pos);
@@ -474,6 +478,8 @@ body.compact #compactWin{display:flex;flex-direction:column}
       var r=win.getBoundingClientRect(),p=snapPos({x:r.left,y:r.top});
       applyPos(p);
       localStorage.setItem("tt_compact_pos",JSON.stringify(p));
+      // 切到实时统计时立刻拉最新请求流，不等下一次轮询。
+      load(true,true);
     });
     window.addEventListener("resize",function(){
       if(!state.compact)return;
@@ -507,12 +513,12 @@ body.compact #compactWin{display:flex;flex-direction:column}
   ["range","by","unit"].forEach(function(k){
     $(k+"Group").addEventListener("click",function(e){
       var b=e.target.closest("button");if(!b)return;
-      state[k]=b.dataset.v;setGroup(k+"Group",b.dataset.v);load(false)});
+      state[k]=b.dataset.v;setGroup(k+"Group",b.dataset.v);load(false,true)});
   });
-  $("platform").addEventListener("change",function(e){state.platform=e.target.value;load(false)});
-  $("project").addEventListener("change",function(e){state.project=e.target.value;load(false)});
-  $("effective").addEventListener("change",function(e){state.effective=e.target.checked;load(false)});
-  $("refresh").addEventListener("click",function(){load(true)});
+  $("platform").addEventListener("change",function(e){state.platform=norm(e.target.value);load(false,true)});
+  $("project").addEventListener("change",function(e){state.project=norm(e.target.value);load(false,true)});
+  $("effective").addEventListener("change",function(e){state.effective=e.target.checked;load(false,true)});
+  $("refresh").addEventListener("click",function(){load(true,true)});
   load(false);
 })();
 </script>

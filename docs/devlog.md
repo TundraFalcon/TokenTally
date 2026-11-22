@@ -24,7 +24,8 @@
 - 踩坑二：一开始把 `WebView2Loader.dll` 依赖当成可以甩掉——自己的加载器去 `GetProcAddress("CreateCoreWebView2EnvironmentWithOptions")`，而 `EmbeddedBrowserWebView.dll` 只导出 `CreateWebViewEnvironmentWithOptionsInternal`，exe 直接 127 退出。改回官方 loader：`include_bytes!` 内联、运行时释放到 `%LOCALAPPDATA%\TokenTally\`、并导出一个同名转发函数供 rustc 生成的导入表解析，最终 PE 导入表里不再有 WebView2 相关 DLL。
 - 踩坑三：`build.rs` 调 windres 一直静默失败，原因是本机只有 binutils 没有 gcc，windres 默认要用 `gcc -E` 预处理 rc。最终用 rustc 现编一个极简预处理器（`tools/pp.rs`，忽略选项、原样输出 rc）交给 `--preprocessor`，并把 rc 里的图标路径改成正斜杠（反斜杠被当转义）。
 - 踩坑四：实时统计表头堆叠成竖排三行——`--req-cols` 只定义在 `.reqs` 上，而表头 `.reqhead` 是它的兄弟节点，变量解析失败导致 `grid-template-columns` 整条失效退化成单列。改为 `.reqhead,.reqs` 同时定义，窄屏媒体查询与 `.c-proj` 隐藏也同步到两者。
-- 验收（真实 WebView 窗口，PrintWindow 截图）：主窗 1200×1320 下表头单行、六列与数据严格同线，Token 列完整显示「总 96.7K · 缓 95.9K · 出 608」；精简窗 320×470 「实时统计」四列表头对齐、无横向滚动条。
+- 验收（真实 WebView 窗口，PrintWindow 截图）：主窗 1200×1320 下表头单行、六列与数据严格同线，Token 列完整显示「总 96.7K · 缓 95.9K · 出 608」；精简窗 320×470 「实时统计」四列表头对齐、无横向滚动条。Python 23 项测试、Rust 5 项单元测试通过；干净目录单文件启动实测：窗口出现、`/health` 返回 v0.6.0、加载器释放在 `%LOCALAPPDATA%\TokenTally`。
+- 提交：`b5a6305 feat(v0.6.0)`
 
 ## 2026-11-22
 

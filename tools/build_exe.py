@@ -83,10 +83,12 @@ def build():
     write_version_file(version_file, __version__)
 
     sep = os.pathsep
+    icon = os.path.join(ROOT, "assets", "TokenTally.ico")
     args = [
         os.path.join(ROOT, "app.py"),
         "--noconfirm", "--onefile", "--windowed",
         "--name", "TokenTally",
+        "--icon", icon,
         "--distpath", dist, "--workpath", work, "--specpath", work,
         "--version-file", version_file,
         "--paths", ROOT,

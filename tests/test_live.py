@@ -122,6 +122,21 @@ class LiveStoreTest(unittest.TestCase):
         self.assertTrue(snap["sources"])
         self.assertIsInstance(snap["daily"], list)
 
+    def test_invalid_filter_falls_back_to_all(self):
+        """非法筛选值（如旧版产生的 undefined）不得把记录筛成 0。"""
+        self.store.scan()
+        base = self.store.snapshot(range_key="all", by="model", top=10)
+        self.assertGreater(base["records"], 0)
+        for bad in ("undefined", "null", "", "不存在"):
+            snap = self.store.snapshot(range_key="all", by="model", top=10,
+                                       platform=bad, project=bad)
+            self.assertEqual(snap["records"], base["records"], "platform=%r" % bad)
+            self.assertEqual(len(snap["bars"]), len(base["bars"]))
+        # 合法值仍应精确过滤
+        ok = self.store.snapshot(range_key="all", by="model", top=10, platform="Codex")
+        self.assertEqual(ok["records"], 1)
+        self.assertEqual(ok["bars"][0]["key"], "m1")
+
     def test_db_persists_and_restores(self):
         self.store.scan()
         self.assertEqual(store_db.row_count(self.db), 2)

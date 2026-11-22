@@ -195,9 +195,13 @@ class LiveStore:
             last_removed = self.last_removed
             last_error = self.last_error
             dup = self._duplicates
-        if platform and platform != "all":
+        # 非法筛选值（例如前端旧版本的 "undefined"、手工改 URL）一律回退为
+        # 不过滤，避免把全部记录筛成 0 条、误显示空图表。
+        valid_platforms = {r.platform for r in rows}
+        valid_projects = {r.project for r in rows}
+        if platform and platform != "all" and platform in valid_platforms:
             rows = [r for r in rows if r.platform == platform]
-        if project and project != "all":
+        if project and project != "all" and project in valid_projects:
             rows = [r for r in rows if r.project == project]
         rows = aggregate.filter_range(rows, range_key)
         total = summarize(rows)

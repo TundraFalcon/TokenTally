@@ -8,6 +8,11 @@
 
 ## 2026-11-22
 
+- v0.5.1：修复柱状图偶尔空白。用户反馈「没有有效数据」；真实 headless Edge 抓取网络日志发现，第二次起请求为 `platform=undefined&project=undefined`，后端把字符串 `undefined` 当作合法平台过滤，records 归 0、图表空白。首次请求正常，故表现为「时有时无」。
+- 修复：前端 `q()` 与 `load()` 用 `norm()` 把 undefined/空值回退为 `all`；后端 `snapshot()` 仅当筛选值在合法集合内才过滤，否则不过滤。用真实库 28,371 条实测：undefined/空串/不存在的平台与项目均回退为全量，合法 Codex 筛选正常（1,990 条）。新增 1 项非法筛选值回归测试，22 项测试与 JS 语法检查通过。
+- 重建与验收：exe（12.28 MB，SHA256 `93c81194…64e0d1f`）`--selftest` 退出码 0（28,396 条记录）；真实 headless Edge 连续 5 次渲染全部有 10 个柱体、总量 4.00B、无空提示；网络日志仅见 `platform=all&project=all`，不再出现 `undefined`。
+- 提交：（待回填 v0.5.1）
+
 - 重新构建单文件 exe：用最终版 `app.py`（含崩溃日志落盘）重建 `dist/TokenTally.exe`，12.28 MB，SHA256 `dd149457…c1b19`。上次自检 180 秒超时未复现。
 - 验证：exe `--selftest` 退出码 0、无崩溃日志，内嵌模板 26,766 字节、10 个价目模型、28,289 条记录 / 3,992,267,264 tokens；真实启动窗口标题 `TokenTally v0.5.0 · 实时用量账本`，`/health` 返回 v0.5.0，`/` 返回 27,698 字节。
 - 测试：`tests/test_all.py` 11 项 + `tests/test_live.py` 10 项 = 21 项全部通过；WebUI 内嵌 JS `node --check` 通过；无新增解析错误条目。
@@ -53,6 +58,10 @@
 ### §1 项目分类提取的两种模式
 
 WorkBuddy 的目录名有两种形态：`h-token totaly` / `h-DevShield` 这类直接编码项目路径，以及 `c-Users-hp-WorkBuddy-2026-11-03-23-12-04` 这类带时间戳的临时会话。最初统一按 `-` 取末段，导致时间戳目录被切成 `28` / `06` 等无意义数字。修正为先用正则剥掉末尾的 `YYYY-MM-DD-HH-MM-SS` 时间戳，再取业务末段，时间戳型目录统一归为 `WorkBuddy`。
+
+### §3 筛选值 undefined 为何导致空图表
+
+`options()` 重建 `<select>` 的 option 后，读 `el.value` 的时序在某些环境（真实 WebView 的二次轮询）下会得到 `undefined`；`encodeURIComponent(undefined)` 变成字符串 `"undefined"`，随后写回 `state.platform`。后端 `if platform and platform != "all"` 对字符串 `undefined` 成立，于是按平台名筛选，零命中。修复采取前端规范化 + 后端白名单双重保险，任一层都能独立挡住脏值。
 
 ### §2 初版统计口径与旧脚本的差异
 

@@ -1,0 +1,18 @@
+[package]
+name = "tokentally"
+version = "0.6.0"
+edition = "2021"
+description = "TokenTally - local AI token usage ledger"
+
+[dependencies]
+serde_json = "1"
+sha1_smol = "1"
+wry = "0.47"
+tao = "0.30"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

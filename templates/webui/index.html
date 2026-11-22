@@ -86,20 +86,28 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--uncached);outl
 .subrow .sfill{display:block;height:100%;border-radius:3px}
 .subrow .spct,.subrow .sval{text-align:right;font-variant-numeric:tabular-nums}
 .subrow .sval{color:var(--fg);font-weight:600}
-.reqhead,.reqrow{display:grid;grid-template-columns:68px minmax(100px,1.3fr) minmax(80px,1fr) 130px 72px 72px;
-  gap:8px;align-items:center;font-size:11.5px}
-.reqhead{color:var(--dim);padding:3px 8px 2px;font-size:10.5px;text-transform:uppercase;letter-spacing:.04em}
+/* 实时请求列表：表头与行共用同一套列定义（--req-cols），杜绝两套规则漂移；
+   每个单元格统一 min-width:0 + 省略号，长模型名不会把数字列挤走。
+   注意 --req-cols 必须同时挂在 .reqhead 和 .reqs 上——表头是行的兄弟节点，
+   只挂在 .reqs 上时表头解析不到变量，grid-template-columns 会失效成单列堆叠。 */
+.reqhead,.reqs{--req-cols:64px minmax(110px,1.2fr) minmax(90px,.85fr) minmax(150px,1.3fr) 62px 76px}
+.reqs{display:flex;flex-direction:column;gap:4px;margin-top:3px}
+.reqhead,.reqrow{display:grid;grid-template-columns:var(--req-cols);gap:8px;
+  align-items:center;font-size:11.5px}
+.reqhead{color:var(--dim);padding:3px 8px 2px;font-size:10.5px;
+  text-transform:uppercase;letter-spacing:.04em}
 .reqrow{padding:4px 8px;border-radius:7px;background:var(--row);border:1px solid var(--line);
   box-shadow:var(--shadow);transform:translateY(-1px)}
-.reqrow .mono,.reqrow .money{font-variant-numeric:tabular-nums;text-align:right}
-.reqrow .money{color:var(--dim)}
-.reqrow .credit{color:var(--warn);text-align:right;font-variant-numeric:tabular-nums}
-.reqrow .model{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.reqrow .proj{color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.reqs{display:flex;flex-direction:column;gap:4px;margin-top:3px}
+.reqcell{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.c-time{text-align:left;font-variant-numeric:tabular-nums}
+.c-model{text-align:left}
+.c-proj{text-align:left;color:var(--dim)}
+.c-tok,.c-credit,.c-usd{text-align:right;font-variant-numeric:tabular-nums}
+.c-credit{color:var(--warn)}
+.c-usd{color:var(--dim)}
 @media(max-width:760px){
-  .reqhead,.reqrow{grid-template-columns:58px minmax(70px,1fr) 96px 60px 60px}
-  .reqhead span:nth-child(3),.reqrow .proj{display:none}
+  .reqhead,.reqs{--req-cols:58px minmax(70px,1fr) minmax(120px,1fr) 56px 64px}
+  .reqhead .c-proj,.reqs .c-proj{display:none}
 }
 .daily{display:flex;align-items:flex-end;gap:3px;height:150px;padding:8px 12px 0;
   border-bottom:1px solid var(--line)}
@@ -171,12 +179,17 @@ body.compact #compactWin{display:flex;flex-direction:column}
 #compactRows .subrow{grid-template-columns:minmax(38px,1fr) 38px 46px;gap:4px;font-size:10px}
 #compactRows .subrow .strack{display:none}
 #compactRows .caret{margin-right:2px}
-#compactRecent .reqrow{display:grid;grid-template-columns:50px minmax(40px,1fr) 50px 44px;
+/* 精简窗实时列表：表头与行共用 --req-cols，四列严格同线 */
+#compactRecentWrap{--req-cols:52px minmax(40px,1fr) 58px 50px}
+.creqhead{display:grid;grid-template-columns:var(--req-cols);gap:5px;
+  padding:0 5px 4px;font-size:9.5px;color:var(--dim);
+  text-transform:uppercase;letter-spacing:.04em}
+#compactRecent{--req-cols:52px minmax(40px,1fr) 58px 50px;margin-top:0}
+#compactRecent .reqrow{display:grid;grid-template-columns:var(--req-cols);
   gap:5px;align-items:center;padding:4px 5px;min-height:26px;border-radius:6px;
   background:transparent;box-shadow:none;transform:none;
   border-color:rgba(128,128,128,.14);font-size:10px}
-#compactRecent .model,#compactRecent .mono,#compactRecent .money{font-size:10px}
-#compactRecent .credit,#compactRecent .proj{display:none}
+#compactRecent .reqcell{font-size:10px}
 @media(max-width:760px){
   .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
   .row{grid-template-columns:minmax(90px,1fr) minmax(80px,1fr) 70px 60px;gap:6px}
@@ -280,7 +293,7 @@ body.cozy .days{padding:0 16px}
   <div class="panel">
     <h2>实时请求消耗</h2>
     <div class="hint">最新请求在最上；积分来自 WorkBuddy 日志实扣，美元优先取日志成本，否则按公开 API 目录价估算。</div>
-    <div class="reqhead"><span>时间</span><span>模型</span><span>项目</span><span>Token</span><span>积分</span><span>$</span></div>
+    <div class="reqhead"><span class="reqcell c-time">时间</span><span class="reqcell c-model">模型</span><span class="reqcell c-proj">项目</span><span class="reqcell c-tok">Token</span><span class="reqcell c-credit">积分</span><span class="reqcell c-usd">$</span></div>
     <div class="reqs" id="reqs"></div>
   </div>
 
@@ -313,7 +326,13 @@ body.cozy .days{padding:0 16px}
   </div>
   <div id="compactBody">
     <div class="rows" id="compactRows"></div>
-    <div class="reqs" id="compactRecent" style="display:none"></div>
+    <div id="compactRecentWrap" style="display:none">
+      <div class="creqhead">
+        <span class="reqcell c-time">时间</span><span class="reqcell c-model">模型</span>
+        <span class="reqcell c-tok">Token</span><span class="reqcell c-usd">$</span>
+      </div>
+      <div class="reqs" id="compactRecent"></div>
+    </div>
   </div>
 </div>
 <script>
@@ -493,7 +512,7 @@ body.cozy .days{padding:0 16px}
     if(!s)return;
     var view=state.compactView;
     $("compactRows").style.display=view==="bars"?"":"none";
-    $("compactRecent").style.display=view==="recent"?"":"none";
+    $("compactRecentWrap").style.display=view==="recent"?"":"none";
     if(view==="bars")$("compactRows").innerHTML=compactBarsHtml(s);
     else $("compactRecent").innerHTML=compactRecentHtml(s);
     $("compactMeta").textContent="· "+(s.unit==="usd"?"$":"Token")+" · "+s.generated_at+
@@ -534,12 +553,12 @@ body.cozy .days{padding:0 16px}
       var tip=[r.time,r.platform,r.model,r.project,"源 "+r.source_file+":"+r.line_no].join(" · ");
       var tok="总 "+fmt(r.total)+" · 缓 "+fmt(r.cached_in)+" · 出 "+fmt(r.out);
       return '<div class="reqrow" title="'+esc(tip)+'">'+
-        '<span class="mono">'+esc(r.time)+'</span>'+
-        '<span class="model">'+esc(r.model)+'</span>'+
-        '<span class="proj">'+esc(r.project)+'</span>'+
-        '<span class="mono">'+esc(tok)+'</span>'+
-        '<span class="credit">'+(r.credit?Number(r.credit).toFixed(2):"—")+'</span>'+
-        '<span class="money">'+usd(r.usd)+'</span></div>';
+        '<span class="reqcell c-time">'+esc(r.time)+'</span>'+
+        '<span class="reqcell c-model">'+esc(r.model)+'</span>'+
+        '<span class="reqcell c-proj">'+esc(r.project)+'</span>'+
+        '<span class="reqcell c-tok">'+esc(tok)+'</span>'+
+        '<span class="reqcell c-credit">'+(r.credit?Number(r.credit).toFixed(2):"—")+'</span>'+
+        '<span class="reqcell c-usd">'+usd(r.usd)+'</span></div>';
     }).join(""):'<div class="empty">当前筛选下没有请求记录</div>';
 
     var days=s.daily||[],peak=0;

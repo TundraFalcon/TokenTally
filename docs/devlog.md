@@ -13,7 +13,7 @@
 - 前端：`barsHtml` / `compactBarsHtml` 生成 `.rowwrap` 与默认折叠的 `.subrows`，点击柱切换 `state.expanded`（按 by+key 隔离）；Token 视图显示模型 token 与 token 占比，$ 视图显示费用与美元占比，占比条与百分比跟随单位；展开状态跨轮询重绘保持。
 - 验证：23 项测试（新增 1 项下钻回归）与 JS 语法通过。CDP 真实浏览器点击：按项目默认折叠（caret ▸ / display none）、展开后 10 个子行、Token 占比 32.8% / 24.6%，切美元后占比 64.3% / 28.5% 且数值变 $64.22 / $28.42、再点击折叠；主面板强制刷新与 5 秒轮询后展开状态保持；精简窗点击可展开。
 - 重建与验收：exe（12.28 MB，SHA256 `7f564cfee248659e17b9e1ad37d5509c7f5ea37c388e2f2a5d16ea20541a3960`）`--selftest` 退出码 0（28,517 条记录）；打包版 CDP 验证：按项目默认折叠、展开 10 个子行、Token 占比 32.8% / 24.6%，切美元后 64.3% / 28.5% 与 $64.22 / $28.42，精简窗展开 10 行。
-- 提交：（待回填 v0.5.3）
+- 提交：`0d28df1 feat(v0.5.3)`
 
 - v0.5.2：修复切换筛选后图表不立即更新。用户反馈「要实时更新，切换也要实时更新」。用 Node 复现 `changed` 判断缺陷：切换时 state 已更新为新筛选值，服务端返回的 s 同值，`s.range!==state.range` 为 false，加上 revision 未变 → `changed=false` → 不重绘，图表停留在旧视图。另发现轮询中的切换会被 `if(state.busy)return` 丢弃；精简窗切「实时统计」只用缓存 `state.last` 不拉新数据。
 - 修复：`load(manual,force)` 增加 force 标志，切换/精简窗换视图时强制重绘；忙碌时记 `state.pending`，本轮结束立即补发；精简窗切视图时触发 `load(true,true)` 即时拉取。所有筛选事件（range/by/unit/platform/project/effective）与刷新按钮均传 force。

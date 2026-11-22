@@ -209,31 +209,94 @@ class LiveStore:
             total["cached_in"] = 0
         models = pricing.load()
 
+        # 下钻维度：按项目/平台聚合时，每个柱附带其内部模型分布，供前端
+        # 点击展开查看「该项目用了哪些模型、占比多少」。按模型聚合时无意义，
+        # 不生成，保持 payload 精简。
+        drill = by in ("project", "platform")
+        key_to_rows = {}
+        if drill:
+            for r in rows:
+                key_to_rows.setdefault(getattr(r, by), []).append(r)
+
+        def model_children(subrows):
+            by_model = {}
+            for r in subrows:
+                by_model.setdefault(r.model, []).append(r)
+            items = []
+            for model, mrows in by_model.items():
+                ms = summarize(mrows)
+                cached = 0 if effective_only else ms["cached_in"]
+                total = ms["uncached_in"] + cached + ms["out"]
+                if total <= 0:
+                    continue
+                cost = pricing.cost({
+                    "key": model, "uncached_in": ms["uncached_in"],
+                    "cached_in": cached, "out": ms["out"],
+                    "logged_usd": ms["logged_usd"],
+                }, models)
+                items.append({
+                    "key": model, "total": total,
+                    "uncached_in": ms["uncached_in"], "cached_in": cached,
+                    "out": ms["out"], "requests": ms["requests"],
+                    "usd": cost, "credit": ms["credit"],
+                })
+            # 展开顺序跟随当前单位，与主柱保持一致。
+            if unit == "usd":
+                items.sort(key=lambda x: (x["usd"] if x["usd"] is not None
+                                          else -1.0), reverse=True)
+            else:
+                items.sort(key=lambda x: x["total"], reverse=True)
+            tok_sum = sum(i["total"] for i in items)
+            usd_sum = sum(i["usd"] for i in items if i["usd"] is not None)
+            for i in items:
+                i["share_token"] = (i["total"] / tok_sum) if tok_sum else 0.0
+                i["share_usd"] = ((i["usd"] / usd_sum)
+                                  if (i["usd"] is not None and usd_sum) else 0.0)
+            return items
+
         groups = aggregate.group(rows, by)
         if effective_only:
             for g in groups:
                 g["cached_in"] = 0
                 g["total"] = g["uncached_in"] + g["out"]
             groups = [g for g in groups if g["total"] > 0]
+        # 聚合视图（项目/平台）的柱 key 不是模型名，不能用它查价目表：
+        # 费用改为组内各模型费用之和，口径与顶部总费用一致（已定价部分求和）。
+        children_cache = {}
+
+        def children_of(key):
+            if key not in children_cache:
+                children_cache[key] = model_children(key_to_rows.get(key, []))
+            return children_cache[key]
+
+        def group_cost(g):
+            if by == "model":
+                return pricing.cost(g, models)
+            vals = [c["usd"] for c in children_of(g["key"])
+                    if c["usd"] is not None]
+            return sum(vals) if vals else None
+
         # $ 单位时按费用降序；未定价项排到最后，不混进"其他"里冒充 0 元。
         def metric(g):
             if unit == "usd":
-                c = pricing.cost(g, models)
+                c = group_cost(g)
                 return c if c is not None else -1.0
             return g["total"]
         groups.sort(key=metric, reverse=True)
         head, tail = groups[:top], groups[top:]
         bars = []
         for g in head:
-            cost = pricing.cost(g, models)
-            bars.append({
+            bar = {
                 "key": g["key"], "total": g["total"],
                 "uncached_in": g["uncached_in"], "cached_in": g["cached_in"],
                 "out": g["out"], "requests": g["requests"],
-                "hit_rate": g["hit_rate"], "usd": cost,
+                "hit_rate": g["hit_rate"], "usd": group_cost(g),
                 "credit": g.get("credit", 0.0),
                 "logged_usd": g.get("logged_usd", 0.0),
-            })
+            }
+            if drill:
+                bar["children"] = children_of(g["key"])
+            bars.append(bar)
         if tail:
             merged = {
                 "key": "其他（%d 项）" % len(tail),
@@ -249,9 +312,18 @@ class LiveStore:
             merged["hit_rate"] = (merged["cached_in"] /
                                   (merged["cached_in"] + merged["uncached_in"])
                                   if merged["cached_in"] + merged["uncached_in"] else 0.0)
-            costs = [pricing.cost(g, models) for g in tail]
-            if costs and all(c is not None for c in costs):
-                merged["usd"] = sum(costs)
+            if drill:
+                other_rows = []
+                for g in tail:
+                    other_rows.extend(key_to_rows.get(g["key"], []))
+                kids = model_children(other_rows)
+                merged["children"] = kids
+                vals = [c["usd"] for c in kids if c["usd"] is not None]
+                merged["usd"] = sum(vals) if vals else None
+            else:
+                costs = [pricing.cost(g, models) for g in tail]
+                if costs and all(c is not None for c in costs):
+                    merged["usd"] = sum(costs)
             bars.append(merged)
 
         # 每日趋势（最近 30 天，按模型堆叠，参照 Clinical 报告的 daily chart）

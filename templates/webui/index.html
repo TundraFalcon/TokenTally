@@ -71,6 +71,20 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--uncached);outl
 .seg.out{background:var(--out)}
 .val,.usd{text-align:right;font-variant-numeric:tabular-nums;font-size:12px}
 .usd{color:var(--dim)}
+/* ---- 项目/平台下钻：点击柱展开模型占比，默认折叠 ---- */
+.rowwrap{border-radius:8px}
+.row.expander{cursor:pointer}
+.caret{display:inline-block;width:11px;margin-right:3px;color:var(--dim);font-size:10px}
+.subrows{margin:3px 0 5px 16px;padding:5px 8px;border-left:2px solid var(--line);
+  display:flex;flex-direction:column;gap:3px}
+.subrow{display:grid;grid-template-columns:minmax(90px,1fr) minmax(60px,1.2fr) 46px 70px;
+  gap:8px;align-items:center;font-size:11px;color:var(--dim)}
+.subrow .smodel{color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.subrow .strack{height:6px;border-radius:3px;background:var(--bg);overflow:hidden;
+  border:1px solid var(--line)}
+.subrow .sfill{display:block;height:100%;border-radius:3px}
+.subrow .spct,.subrow .sval{text-align:right;font-variant-numeric:tabular-nums}
+.subrow .sval{color:var(--fg);font-weight:600}
 .reqhead,.reqrow{display:grid;grid-template-columns:68px minmax(100px,1.3fr) minmax(80px,1fr) 130px 72px 72px;
   gap:8px;align-items:center;font-size:12px}
 .reqhead{color:var(--dim);padding:4px 9px 2px;font-size:11px;text-transform:uppercase;letter-spacing:.04em}
@@ -139,6 +153,11 @@ body.compact #compactWin{display:flex;flex-direction:column}
 #compactRows .seg{opacity:1}
 #compactRows .val{font-size:11px}
 #compactRows .usd{display:none}
+#compactRows .subrows{margin:1px 0 3px 6px;padding:2px 4px;gap:1px;
+  border-left-color:rgba(128,128,128,.25)}
+#compactRows .subrow{grid-template-columns:minmax(38px,1fr) 38px 46px;gap:4px;font-size:10px}
+#compactRows .subrow .strack{display:none}
+#compactRows .caret{margin-right:2px}
 #compactRecent .reqrow{display:grid;grid-template-columns:50px minmax(40px,1fr) 50px 44px;
   gap:5px;align-items:center;padding:4px 5px;min-height:26px;border-radius:6px;
   background:transparent;box-shadow:none;transform:none;
@@ -190,7 +209,7 @@ body.compact #compactWin{display:flex;flex-direction:column}
 
   <div class="panel">
     <h2 id="chartTitle">按模型用量（降序）</h2>
-    <div class="hint">左侧基线向右延伸；缓存输入 / 未缓存输入 / 输出分段显示，右侧为总量与美元费用。</div>
+    <div class="hint">左侧基线向右延伸；缓存输入 / 未缓存输入 / 输出分段显示，右侧为总量与美元费用。按项目或平台时可点击柱展开模型占比，默认折叠。</div>
     <div class="legend">
       <span><i style="background:var(--cached)"></i>缓存输入</span>
       <span><i style="background:var(--uncached)"></i>未缓存输入</span>
@@ -238,7 +257,7 @@ body.compact #compactWin{display:flex;flex-direction:column}
     compact:new URLSearchParams(location.search).has("compact")||localStorage.getItem("tt_compact")==="1",
     compactView:(new URLSearchParams(location.search).get("view")||
       localStorage.getItem("tt_compact_view"))==="recent"?"recent":"bars",
-    rev:-1,timer:null,busy:false,pending:false,last:null};
+    rev:-1,timer:null,busy:false,pending:false,last:null,expanded:{}};
   var $=function(id){return document.getElementById(id)};
   function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){
     return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
@@ -264,11 +283,35 @@ body.compact #compactWin{display:flex;flex-direction:column}
       return '<option value="'+esc(x)+'">'+esc(x)+'</option>'}).join("");
     el.value=(v==="all"||items.indexOf(v)>=0)?v:"all";
   }
+  // 项目/平台下钻子行：Token 与 $ 分别显示，占比条与百分比跟随当前单位。
+  function subRowsHtml(children,isUsd,dense){
+    if(!children||!children.length)return "";
+    return children.map(function(c,i){
+      var share=isUsd?c.share_usd:c.share_token;
+      var pct=(Number(share)*100).toFixed(1)+"%";
+      var main=isUsd?usd(c.usd):fmt(c.total);
+      var tip=c.key+" · Token "+Number(c.total).toLocaleString()+
+        " · 缓存 "+Number(c.cached_in||0).toLocaleString()+
+        " · 未缓存 "+Number(c.uncached_in||0).toLocaleString()+
+        " · 输出 "+Number(c.out||0).toLocaleString()+
+        " · $ "+usd(c.usd)+" · 请求 "+Number(c.requests||0).toLocaleString()+
+        " · Token 占比 "+(Number(c.share_token)*100).toFixed(1)+
+        "% · $ 占比 "+(Number(c.share_usd)*100).toFixed(1)+"%";
+      var color="var(--c"+(i%12)+")";
+      var bar=dense?"":'<span class="strack"><span class="sfill" style="width:'+
+        pct+';background:'+color+'"></span></span>';
+      return '<div class="subrow" title="'+esc(tip)+'">'+
+        '<span class="smodel">'+esc(c.key)+'</span>'+bar+
+        '<span class="spct">'+pct+'</span>'+
+        '<span class="sval">'+main+'</span></div>';
+    }).join("");
+  }
   function barsHtml(s){
     var bars=s.bars||[], isUsd=s.unit==="usd";
     var max=isUsd?bars.reduce(function(m,b){return Math.max(m,b.usd||0)},0):
       (bars.length?bars[0].total:0);
     if(!bars.length)return '<div class="empty">当前筛选下没有用量记录</div>';
+    var drill=s.by==="project"||s.by==="platform";
     return bars.map(function(b){
       var pct=function(v){return max?(v/max*100).toFixed(2)+"%":"0%"};
       var track=isUsd
@@ -279,16 +322,24 @@ body.compact #compactWin{display:flex;flex-direction:column}
       var tip=[b.key,"Token "+b.total.toLocaleString(),"缓存 "+b.cached_in.toLocaleString(),
         "未缓存 "+b.uncached_in.toLocaleString(),"输出 "+b.out.toLocaleString(),
         "积分 "+Number(b.credit||0).toFixed(2),"$ "+usd(b.usd)].join(" · ");
-      return '<div class="row" title="'+esc(tip)+'">'+
-        '<div class="label">'+esc(b.key)+'</div><div class="track">'+track+'</div>'+
+      var kids=drill&&b.children&&b.children.length?b.children:null;
+      var ekey=(s.by||"")+"|"+b.key;
+      var open=kids&&state.expanded[ekey];
+      var caret=kids?'<span class="caret">'+(open?"▾":"▸")+'</span>':'';
+      var sub=kids?'<div class="subrows" style="display:'+(open?"":"none")+'">'+
+        subRowsHtml(kids,isUsd,false)+'</div>':'';
+      return '<div class="rowwrap'+(open?" open":"")+'" data-key="'+esc(ekey)+'">'+
+        '<div class="row'+(kids?" expander":"")+'" title="'+esc(tip)+'">'+
+        '<div class="label">'+caret+esc(b.key)+'</div><div class="track">'+track+'</div>'+
         '<div class="val">'+(isUsd?usd(b.usd):fmt(b.total))+'</div>'+
-        '<div class="usd">'+(isUsd?fmt(b.total):usd(b.usd))+'</div></div>';
+        '<div class="usd">'+(isUsd?fmt(b.total):usd(b.usd))+'</div></div>'+sub+'</div>';
     }).join("");
   }
   function compactBarsHtml(s){
     var bars=s.bars||[], isUsd=s.unit==="usd";
     if(!bars.length)return '<div class="empty">暂无用量</div>';
     var max=isUsd?bars.reduce(function(m,b){return Math.max(m,b.usd||0)},0):bars[0].total;
+    var drill=s.by==="project"||s.by==="platform";
     return bars.map(function(b){
       var pct=function(v){return max?(v/max*100).toFixed(2)+"%":"0%"};
       var track=isUsd
@@ -299,9 +350,16 @@ body.compact #compactWin{display:flex;flex-direction:column}
       var tip=[b.key,"Token "+b.total.toLocaleString(),"缓存 "+b.cached_in.toLocaleString(),
         "未缓存 "+b.uncached_in.toLocaleString(),"输出 "+b.out.toLocaleString(),
         "$ "+usd(b.usd)].join(" · ");
-      return '<div class="row" title="'+esc(tip)+'">'+
-        '<div class="label">'+esc(b.key)+'</div><div class="track">'+track+'</div>'+
-        '<div class="val">'+(isUsd?usd(b.usd):fmt(b.total))+'</div></div>';
+      var kids=drill&&b.children&&b.children.length?b.children:null;
+      var ekey=(s.by||"")+"|"+b.key;
+      var open=kids&&state.expanded[ekey];
+      var caret=kids?'<span class="caret">'+(open?"▾":"▸")+'</span>':'';
+      var sub=kids?'<div class="subrows" style="display:'+(open?"":"none")+'">'+
+        subRowsHtml(kids,isUsd,true)+'</div>':'';
+      return '<div class="rowwrap'+(open?" open":"")+'" data-key="'+esc(ekey)+'">'+
+        '<div class="row'+(kids?" expander":"")+'" title="'+esc(tip)+'">'+
+        '<div class="label">'+caret+esc(b.key)+'</div><div class="track">'+track+'</div>'+
+        '<div class="val">'+(isUsd?usd(b.usd):fmt(b.total))+'</div></div>'+sub+'</div>';
     }).join("");
   }
   function compactRecentHtml(s){
@@ -447,6 +505,19 @@ body.compact #compactWin{display:flex;flex-direction:column}
     var win=$("compactWin"),p=snapPos(pos);
     win.style.left=p.x+"px";win.style.top=p.y+"px";
   }
+  // 点击柱展开/折叠模型明细；状态存在 state 中，轮询重绘后保持一致。
+  function bindExpand(container){
+    container.addEventListener("click",function(e){
+      var row=e.target.closest(".row.expander");if(!row)return;
+      var wrap=row.parentNode,key=wrap.getAttribute("data-key");if(!key)return;
+      var open=!wrap.classList.contains("open");
+      wrap.classList.toggle("open",open);
+      var sub=wrap.querySelector(".subrows"),caret=row.querySelector(".caret");
+      if(sub)sub.style.display=open?"":"none";
+      if(caret)caret.textContent=open?"▾":"▸";
+      state.expanded[key]=open;
+    });
+  }
   function initDrag(){
     var win=$("compactWin"),head=$("compactHead"),dragging=false,sx=0,sy=0,ox=0,oy=0;
     head.addEventListener("pointerdown",function(e){
@@ -509,6 +580,8 @@ body.compact #compactWin{display:flex;flex-direction:column}
   $("compactOpen").addEventListener("click",function(){setCompact(true)});
   $("compactBack").addEventListener("click",function(){setCompact(false)});
   initDrag();
+  bindExpand($("rows"));
+  bindExpand($("compactRows"));
   setCompact(state.compact);
   ["range","by","unit"].forEach(function(k){
     $(k+"Group").addEventListener("click",function(e){

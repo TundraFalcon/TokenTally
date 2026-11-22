@@ -122,6 +122,30 @@ class LiveStoreTest(unittest.TestCase):
         self.assertTrue(snap["sources"])
         self.assertIsInstance(snap["daily"], list)
 
+    def test_project_children_and_shares(self):
+        """按项目/平台聚合时每个柱带模型下钻明细，占比归一；按模型视图不带。"""
+        self.store.scan()
+        proj = self.store.snapshot(range_key="all", by="project", top=10)
+        self.assertGreater(len(proj["bars"]), 0)
+        for bar in proj["bars"]:
+            kids = bar.get("children")
+            self.assertIsInstance(kids, list)
+            self.assertGreater(len(kids), 0)
+            for c in kids:
+                for field in ("key", "total", "usd", "share_token", "share_usd"):
+                    self.assertIn(field, c)
+            self.assertAlmostEqual(sum(c["share_token"] for c in kids), 1.0, places=6)
+        # 「其他（N 项）」合并柱同样带明细
+        one = self.store.snapshot(range_key="all", by="project", top=1)
+        if len(one["bars"]) > 1:
+            self.assertIsInstance(one["bars"][-1].get("children"), list)
+        # 按模型聚合无需下钻，保持 payload 精简
+        model = self.store.snapshot(range_key="all", by="model", top=10)
+        self.assertTrue(all("children" not in b for b in model["bars"]))
+        # 平台维度同样可下钻
+        plat = self.store.snapshot(range_key="all", by="platform", top=10)
+        self.assertTrue(all(isinstance(b.get("children"), list) for b in plat["bars"]))
+
     def test_invalid_filter_falls_back_to_all(self):
         """非法筛选值（如旧版产生的 undefined）不得把记录筛成 0。"""
         self.store.scan()

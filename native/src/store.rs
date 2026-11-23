@@ -4,7 +4,7 @@
 //! 增量策略：按字节偏移只读新增部分，残留半行留到下次补齐；文件被截断则重头解析。
 
 use crate::adapters::{self, CodexState, WbState, CODEX, WB};
-use crate::config::{Config, PlatformSpec};
+use crate::config::{load_pricing, Config, PlatformSpec};
 use crate::discover;
 use crate::record::{self, Record, Summary};
 use crate::timeutil;
@@ -933,6 +933,129 @@ impl Live {
             "sources": self.file_status().iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>(),
         })
     }
+
+    /// 按用户指定的工作地址文件夹优先分类；未命中的沿用原项目名。
+    pub fn workspace_view(&self, folders: &[String]) -> Value {
+        #[derive(Default)]
+        struct Agg {
+            name: String,
+            path: String,
+            matched: bool,
+            sum: Summary,
+            usd: f64,
+            platforms: BTreeMap<String, i64>,
+            models: BTreeMap<String, (i64, f64)>,
+        }
+        let pricing = load_pricing();
+        let mut groups: BTreeMap<String, Agg> = BTreeMap::new();
+        for r in self.records.values() {
+            let hit = match_folder(r, folders);
+            let key = hit
+                .map(|f| f.trim_end_matches(['\\', '/']).to_string())
+                .unwrap_or_else(|| {
+                    if r.project.is_empty() {
+                        "未归类".to_string()
+                    } else {
+                        r.project.clone()
+                    }
+                });
+            let e = groups.entry(key.clone()).or_insert_with(|| Agg {
+                name: display_name(&key),
+                path: hit.cloned().unwrap_or_default(),
+                matched: hit.is_some(),
+                ..Default::default()
+            });
+            e.sum.add(r);
+            *e.platforms.entry(r.platform.clone()).or_default() += 1;
+            if let Some(c) = record::cost(
+                &r.model,
+                r.uncached_in,
+                r.cached_in,
+                r.out,
+                r.logged_usd,
+                &pricing,
+            ) {
+                e.usd += c;
+            }
+            let m = e.models.entry(r.model.clone()).or_default();
+            m.0 += r.total();
+            if let Some(c) = record::cost(
+                &r.model,
+                r.uncached_in,
+                r.cached_in,
+                r.out,
+                r.logged_usd,
+                &pricing,
+            ) {
+                m.1 += c;
+            }
+        }
+        let mut list: Vec<&Agg> = groups.values().collect();
+        list.sort_by(|a, b| b.sum.total().cmp(&a.sum.total()));
+        let items: Vec<Value> = list
+            .into_iter()
+            .map(|g| {
+                let mut models: Vec<Value> = g
+                    .models
+                    .iter()
+                    .map(|(k, (tok, usd))| {
+                        json!({"key": k, "total": *tok, "usd": r6(*usd)})
+                    })
+                    .collect();
+                models.sort_by(|a, b| b["total"].as_i64().unwrap_or(0).cmp(&a["total"].as_i64().unwrap_or(0)));
+                models.truncate(5);
+                json!({
+                    "key": g.name,
+                    "path": g.path,
+                    "matched": g.matched,
+                    "requests": g.sum.requests,
+                    "total": g.sum.total(),
+                    "uncached_in": g.sum.uncached_in,
+                    "cached_in": g.sum.cached_in,
+                    "out": g.sum.out,
+                    "hit_rate": g.sum.hit_rate(),
+                    "credit": r6(g.sum.credit),
+                    "usd": r6(g.usd),
+                    "platforms": g.platforms,
+                    "models": models,
+                })
+            })
+            .collect();
+        json!({
+            "ok": true,
+            "version": crate::VERSION,
+            "generated_at": if self.last_scan > 0.0 { timeutil::hms_of(self.last_scan) } else { "--:--:--".to_string() },
+            "records": self.records.len(),
+            "folders": folders.iter().map(|f| json!({"path": f, "name": display_name(f)})).collect::<Vec<_>>(),
+            "workspaces": items,
+        })
+    }
+}
+
+fn norm_path(p: &str) -> String {
+    p.trim().trim_end_matches(['\\', '/']).replace('/', "\\").to_lowercase()
+}
+
+fn display_name(p: &str) -> String {
+    p.trim_end_matches(['\\', '/'])
+        .rsplit(['\\', '/'])
+        .next()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(p)
+        .to_string()
+}
+
+fn match_folder<'a>(r: &Record, folders: &'a [String]) -> Option<&'a String> {
+    let cwd = if r.cwd.is_empty() { &r.project } else { &r.cwd };
+    let n = norm_path(cwd);
+    let base = norm_path(&display_name(cwd));
+    folders.iter().find(|f| {
+        let nf = norm_path(f);
+        if n == nf || n.starts_with(&format!("{}\\", nf)) {
+            return true;
+        }
+        !base.is_empty() && base == norm_path(&display_name(f))
+    })
 }
 
 /// 全局共享状态：HTTP 线程与扫描线程共用。
@@ -942,6 +1065,8 @@ pub struct Shared {
     pub normal: Mutex<Option<(i32, i32, i32, i32)>>,
     pub was_max: Mutex<bool>,
     pub compact: Mutex<bool>,
+    /// 本地服务根地址，供 HTTP 线程请求主线程弹出工作区窗口时使用。
+    pub base_url: Mutex<String>,
 }
 
 impl Shared {
@@ -952,6 +1077,7 @@ impl Shared {
             normal: Mutex::new(None),
             was_max: Mutex::new(false),
             compact: Mutex::new(false),
+            base_url: Mutex::new(String::new()),
         }
     }
 }
@@ -969,4 +1095,36 @@ pub fn spawn_scanner(shared: std::sync::Arc<Shared>) {
         };
         std::thread::sleep(std::time::Duration::from_secs_f64(interval.max(0.5)));
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rec(cwd: &str, project: &str) -> Record {
+        Record {
+            cwd: cwd.to_string(),
+            project: project.to_string(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn folder_match_prefix_and_basename() {
+        let folders = vec![r"H:/DevShield".to_string(), r"H:/token totaly".to_string()];
+        // 子目录命中前缀
+        assert_eq!(match_folder(&rec(r"H:/DevShield/src/ui", "别的名字"), &folders).map(String::as_str), Some(r"H:/DevShield"));
+        // WorkBuddy 只留下目录名，按 basename 命中（不区分大小写）
+        assert_eq!(match_folder(&rec("devshield", "devshield"), &folders).map(String::as_str), Some(r"H:/DevShield"));
+        // 旧库没有 cwd 时用 project 兜底匹配
+        assert_eq!(match_folder(&rec("", "token totaly"), &folders).map(String::as_str), Some(r"H:/token totaly"));
+        // 未命中返回 None，由调用方回退原项目名
+        assert!(match_folder(&rec(r"C:/Other", "Claw"), &folders).is_none());
+    }
+
+    #[test]
+    fn path_display_and_case() {
+        assert_eq!(display_name(r"H:/DevShield/"), "DevShield");
+        assert_eq!(norm_path("H:/Token Totaly/"), r"h:\token totaly");
+    }
 }

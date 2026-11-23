@@ -34,7 +34,7 @@
 - 窗口：tao 换成带 `UserEvent` 的事件循环，HTTP 线程通过 proxy 请求主线程弹窗；踩坑是弹窗 `Window` 句柄在事件分支末尾被 drop，导致窗口创建后立刻消失——改为和 WebView 一起存进 `child` 保活；已验证关闭后能再次打开。
 - 前端：设置面板增加路径增删（chip 带 ×），`savePrefs` 增加 `state.ready` 闸门——之前启动时的 `setCompact(false)` 会在桥接读盘前用 localStorage 的空偏好覆盖 `settings.json`，导致已配置的工作文件夹丢失；修复后用真实 UI 点击实测添加、删除、打开子页均生效。
 - 验收：设置两个文件夹后接口中 DevShield / token totaly 标为命中，其余 8 组沿用项目名；子页截图显示卡片指标、徽标与平台/模型明细均正常。Rust 7 项、Python 23 项测试通过。
-- 提交：`TBD`
+- 提交：`d672b69 feat(v0.7.0)`
 
 ## 2026-11-22
 

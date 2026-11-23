@@ -21,8 +21,18 @@
 
 ## 当前运行命令
 
+最新未打包版本统一用根目录脚本启动：它每次都从当前工作树增量编译 `native/target/release`，再拉起 exe；参数原样透传，且不读取 `dist\` 里的成品。
+
 ```powershell
 Set-Location -LiteralPath 'H:\TokenTally'
+.\launch_latest.bat                       # 启动最新源码构建的桌面面板
+.\launch_latest.bat --compact --port 8899 # 参数透传
+.\launch_latest.bat --check               # 只跑数据自检，不开窗
+```
+
+源码与回归（Python 侧仍保留，非交付主线）：
+
+```powershell
 python app.py --version
 python app.py
 python -m unittest discover -s tests -p "test_*.py"

@@ -74,6 +74,7 @@ pub fn discover(conf: &Config) -> BTreeMap<String, Vec<String>> {
     result
 }
 
+#[allow(dead_code)]
 pub fn files_for(spec: &PlatformSpec) -> Vec<String> {
     let root = expand_home(&spec.root);
     let mut files = Vec::new();

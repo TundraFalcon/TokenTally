@@ -148,6 +148,7 @@ pub fn db_path(conf: &Config, override_path: Option<&str>) -> PathBuf {
     }
 }
 
+#[allow(dead_code)]
 pub fn exists_dir(p: &Path) -> bool {
     p.is_dir()
 }

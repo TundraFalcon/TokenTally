@@ -58,6 +58,6 @@
 
 实际工具：`python tools/build_exe.py --selftest`、`python -m unittest discover -s tests -p "test_*.py"`；源码命令入口为 `src/cli.py`，桌面入口为 `app.py`。模板引用的 doc_find、doc_audit、check_docs 均未随包提供，本项目尚未实现，不登记为可用工具。
 
-Rust 原生内核（v0.6.0 起为交付主线）：构建命令为 `cargo build --release`（工作目录 `native/`，gnu 目标需 binutils 在 `$PATH`），产物 `native/target/release/tokentally.exe`，自检 `tokentally.exe --selftest`，数据校验 `tokentally.exe --check`；模块职责见设计 §4.3。
+Rust 原生内核（v0.6.0 起为交付主线）：根目录 `launch_latest.bat` 是「最新未打包版本」的统一启动入口——每次从当前工作树增量编译 `native/target/release` 后启动，参数原样透传，不读取 `dist\`。等价手动命令：`cargo build --release`（工作目录 `native/`，gnu 目标需 binutils 在 `$PATH`），产物 `native/target/release/tokentally.exe`，自检 `tokentally.exe --selftest`，数据校验 `tokentally.exe --check`；模块职责见设计 §4.3。
 
 规则 → 工程规范；路径与路由 → 本索引；版本 → src/version.py；设计 → design_doc；当前工作区状态 → Git 与项目指南；历史证据 → devlog 和 archive。长期日志尚未达到分卷门槛，暂保留单文件。

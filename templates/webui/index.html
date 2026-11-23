@@ -195,6 +195,43 @@ body.compact #compactWin{display:flex;flex-direction:column}
   .row{grid-template-columns:minmax(90px,1fr) minmax(80px,1fr) 70px 60px;gap:6px}
   .tile .v{font-size:19px}
 }
+/* ---- 工作地址文件夹：按用户所选目录优先分类，独立子页展示 ---- */
+.wsect{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.wsect>label{display:block;font-size:12px;margin-bottom:6px}
+#workspacePaths{display:flex;flex-wrap:wrap;gap:6px;min-height:22px;margin:6px 0}
+.wschip{display:inline-flex;align-items:center;gap:7px;max-width:100%;padding:4px 9px;
+  border:1px solid var(--line);border-radius:14px;background:var(--row);font-size:11.5px}
+.wschip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wschip button{border:0;background:transparent;color:var(--dim);cursor:pointer;
+  font-size:14px;line-height:1;padding:0 1px}
+.wschip button:hover{color:var(--warn)}
+.wsadd{display:flex;gap:7px;align-items:center}
+.wsadd input{flex:1;min-width:0;padding:6px 8px;border:1px solid var(--line);border-radius:7px;
+  background:var(--bg);color:var(--fg);font-size:12px}
+.wsadd button{flex:none}
+.wsopen{margin-top:9px}
+/* 独立弹窗里的子页：只显示工作区，不复用主面板 */
+body.workspace .wrap,body.workspace #compactWin{display:none}
+#workspaceWin{display:none;max-width:1120px;margin:0 auto;padding:16px 20px 48px}
+body.workspace #workspaceWin{display:block}
+#workspaceWin header{display:flex;justify-content:space-between;align-items:center;
+  gap:10px;margin-bottom:12px}
+#workspaceWin h2{margin:0;font-size:17px}
+#workspaceHead{color:var(--dim);font-size:11.5px;line-height:1.6;margin-bottom:12px}
+.wscard{border:1px solid var(--line);border-radius:10px;background:var(--row);
+  box-shadow:var(--shadow);padding:11px 13px;margin-bottom:9px}
+.wstop{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap}
+.wstop b{font-size:14px}
+.wspath{color:var(--dim);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wsbadge{font-size:10px;border:1px solid var(--line);border-radius:9px;padding:1px 6px;color:var(--dim)}
+.wsbadge.folder{color:var(--uncached);border-color:var(--uncached)}
+.wsmetrics{display:grid;grid-template-columns:repeat(5,minmax(80px,1fr));gap:8px;
+  margin-top:9px;font-size:11.5px}
+.wsmetrics div span{display:block;color:var(--dim);font-size:10px}
+.wsmetrics div b{font-variant-numeric:tabular-nums;font-size:13px}
+.wsmodels{display:flex;flex-wrap:wrap;gap:5px 12px;margin-top:9px;color:var(--dim);font-size:11px}
+.wsplat{color:var(--dim);font-size:11px;margin-top:7px}
+@media(max-width:760px){.wsmetrics{grid-template-columns:repeat(2,minmax(80px,1fr))}}
 /* ---- 界面设置 ---- */
 .settings{margin-top:8px}
 .srow{display:grid;grid-template-columns:128px 1fr auto;gap:10px;align-items:center;
@@ -268,6 +305,16 @@ body.cozy .days{padding:0 16px}
       </div>
       <span class="snote">紧凑压缩行高与留白，适合常驻小窗</span>
     </div>
+    <div class="wsect">
+      <label>工作地址文件夹</label>
+      <div id="workspacePaths"></div>
+      <div class="wsadd">
+        <input id="workspaceInput" type="text" placeholder="例如 H:\DevShield" spellcheck="false">
+        <button id="workspaceAdd" type="button">添加</button>
+      </div>
+      <div class="hint">日志工作目录落在这些文件夹下时归入该文件夹；未命中的沿用原项目名。设置自动保存。</div>
+      <button id="workspaceOpen" class="primary wsopen" type="button">打开工作区子页</button>
+    </div>
     <div class="hint" id="settingsNote">设置自动保存。半透明度对桌面窗口版（exe）整窗生效；网页版仅影响浮窗卡片。</div>
   </div>
 
@@ -335,6 +382,19 @@ body.cozy .days{padding:0 16px}
     </div>
   </div>
 </div>
+
+<div id="workspaceWin" role="region" aria-label="工作区分类">
+  <header>
+    <h2>工作区分类 <span id="wsMeta" class="wspath"></span></h2>
+    <span>
+      <button id="workspaceRefresh" type="button">刷新</button>
+      <button id="workspaceClose" type="button">关闭</button>
+    </span>
+  </header>
+  <div id="workspaceHead"></div>
+  <div id="workspaceList"></div>
+  <div class="hint" id="workspaceNote">按设置里的工作地址文件夹优先归类；未命中的沿用日志推导出的项目名。统计随主面板每 2 秒刷新。</div>
+</div>
 <script>
 (function(){
   "use strict";
@@ -346,11 +406,13 @@ body.cozy .days{padding:0 16px}
     compact:params.has("compact"),
     osSized:params.has("compact"),
     compactView:(params.get("view")||localStorage.getItem("tt_compact_view"))==="recent"?"recent":"bars",
-    desktop:deskBoot,rev:-1,timer:null,busy:false,pending:false,last:null,expanded:{}};
+    workspace:params.has("workspace"),
+    desktop:deskBoot,rev:-1,timer:null,busy:false,pending:false,last:null,expanded:{},ready:false};
   if(deskBoot)document.body.classList.add("oswin");
+  if(state.workspace)document.body.classList.add("workspace");
   // pywebview 桥接只在桌面窗口版存在；网页版全部降级为卡片浮窗。
   var api=(window.pywebview&&window.pywebview.api)||null;
-  var prefs={alpha:.88,density:"compact"};
+  var prefs={alpha:.88,density:"compact",workspaces:[]};
   function apiReady(){
     var a=window.pywebview&&window.pywebview.api;
     // 早期注入的 api 可能还没挂上方法，等到有 load_settings 才算真正就绪
@@ -589,6 +651,47 @@ body.cozy .days{padding:0 16px}
     $("heartbeat").textContent=txt;
     $("dot").className="dot "+(s.last_error?"err":(s.last_added?"busy":"live"));
   }
+  // ---- 工作区子页：按用户所选文件夹优先分类，未命中沿用项目名 ----
+  function loadWorkspace(manual){
+    fetch(manual?"/api/workspaces":"/api/workspaces",{method:manual?"POST":"GET"})
+      .then(function(r){return r.json()})
+      .then(function(d){
+        if(!d||!d.ok)throw new Error("接口未就绪");
+        var ws=d.workspaces||[];
+        $("wsMeta").textContent=(d.generated_at||"")+" · "+(d.records||0).toLocaleString()+" 条记录";
+        var matched=ws.filter(function(w){return w.matched}).length;
+        $("workspaceHead").innerHTML="已选文件夹 "+(d.folders||[]).length+" 个 · 命中 "+
+          matched+" 个工作区 · 其余 "+Math.max(0,ws.length-matched)+
+          " 项沿用项目名。文件夹命中优先于原项目分类。";
+        if(!ws.length){$("workspaceList").innerHTML='<div class="empty">暂无用量数据</div>';return}
+        $("workspaceList").innerHTML=ws.map(function(w){
+          var badge=w.matched?'<span class="wsbadge folder">工作文件夹</span>'
+            :'<span class="wsbadge">项目名兜底</span>';
+          var plats=Object.keys(w.platforms||{}).map(function(k){
+            return esc(k)+" "+w.platforms[k]}).join(" · ");
+          var mods=(w.models||[]).map(function(m){
+            return esc(m.key)+" "+fmt(m.total)+(m.usd!=null?" / "+usd(m.usd):"")})
+            .join(" · ");
+          return '<div class="wscard"><div class="wstop"><b>'+esc(w.key)+'</b>'+badge+
+            '<span class="wspath" title="'+esc(w.path||w.key)+'">'+esc(w.path||"")+'</span></div>'+
+            '<div class="wsmetrics">'+
+            '<div><span>总 Token</span><b>'+fmt(w.total)+'</b></div>'+
+            '<div><span>请求</span><b>'+Number(w.requests||0).toLocaleString()+'</b></div>'+
+            '<div><span>缓存命中</span><b>'+((w.hit_rate||0)*100).toFixed(1)+'%</b></div>'+
+            '<div><span>积分</span><b>'+Number(w.credit||0).toFixed(2)+'</b></div>'+
+            '<div><span>费用</span><b>'+usd(w.usd)+'</b></div></div>'+
+            (plats?'<div class="wsplat">'+plats+'</div>':'')+
+            (mods?'<div class="wsmodels">'+mods+'</div>':'')+'</div>';
+        }).join("");
+        $("workspaceNote").textContent="刷新 "+(d.generated_at||"--")+
+          " · 按设置里的工作地址文件夹优先归类；未命中的沿用日志推导出的项目名。";
+      })
+      .catch(function(e){
+        $("workspaceHead").textContent="工作区数据读取失败："+e.message+
+          "（请用桌面版 exe 或支持 /api/workspaces 的服务）";
+      })
+      .finally(function(){setTimeout(function(){loadWorkspace(false)},2000)});
+  }
   function load(manual,force){
     // 轮询中又有切换：记下脏标记，本轮结束后立刻补发，不能丢弃用户操作。
     if(state.busy){if(force)state.pending=true;return}
@@ -741,8 +844,52 @@ body.cozy .days{padding:0 16px}
     document.body.classList.toggle("cozy",prefs.density==="cozy");
     setGroup("densityGroup",prefs.density);
   }
+  // ---- 工作地址文件夹：设置面板里增删，落盘到 settings.json ----
+  function applyWorkspaces(list){
+    var seen={},out=[];
+    (list||[]).forEach(function(p){
+      p=String(p||"").trim().replace(/\//g,"\\");
+      var k=p.toLowerCase();
+      if(!p||seen[k])return;
+      seen[k]=1;out.push(p);
+    });
+    prefs.workspaces=out;
+    renderWorkspacePaths();
+  }
+  function renderWorkspacePaths(){
+    var box=$("workspacePaths");if(!box)return;
+    if(!prefs.workspaces.length){box.innerHTML='<span class="snote">尚未添加工作地址文件夹</span>';return}
+    box.innerHTML=prefs.workspaces.map(function(p,i){
+      return '<span class="wschip" title="'+esc(p)+'"><span>'+esc(p)+'</span>'+
+        '<button type="button" data-i="'+i+'" title="移除" aria-label="移除 '+esc(p)+'">×</button></span>';
+    }).join("");
+  }
+  function addWorkspace(){
+    var el=$("workspaceInput"),p=el.value.trim().replace(/\//g,"\\");
+    if(!p)return;
+    applyWorkspaces(prefs.workspaces.concat([p]));
+    el.value="";savePrefs();
+  }
+  $("workspaceAdd").addEventListener("click",addWorkspace);
+  $("workspaceInput").addEventListener("keydown",function(e){
+    if(e.key==="Enter"){e.preventDefault();addWorkspace()}
+  });
+  $("workspacePaths").addEventListener("click",function(e){
+    var b=e.target.closest("button[data-i]");if(!b)return;
+    var next=prefs.workspaces.slice();next.splice(Number(b.dataset.i),1);
+    applyWorkspaces(next);savePrefs();
+  });
+  $("workspaceOpen").addEventListener("click",function(){
+    if(api&&api.open_workspaces){api.open_workspaces().catch(function(){window.open("/?workspace=1","_blank")})}
+    else window.open("/?workspace=1","_blank");
+  });
+  $("workspaceClose").addEventListener("click",function(){window.close()});
+  $("workspaceRefresh").addEventListener("click",function(){loadWorkspace(true)});
   function savePrefs(){
-    var data={alpha:prefs.alpha,density:prefs.density,compact:!!(api&&state.compact)};
+    // 桥接读盘完成前禁止回写：否则启动时的 setCompact 会用空偏好覆盖 settings.json
+    if(!state.ready)return;
+    var data={alpha:prefs.alpha,density:prefs.density,compact:!!(api&&state.compact),
+      workspaces:prefs.workspaces.slice()};
     try{localStorage.setItem("tt_prefs",JSON.stringify(data))}catch(e){}
     if(api&&api.save_settings)api.save_settings(data);
   }
@@ -751,6 +898,7 @@ body.cozy .days{padding:0 16px}
     try{raw=JSON.parse(localStorage.getItem("tt_prefs")||"null")}catch(e){raw=null}
     applyAlpha(raw&&raw.alpha!=null?raw.alpha:.88,false);
     applyDensity(raw&&raw.density?raw.density:"compact");
+    applyWorkspaces(raw&&Array.isArray(raw.workspaces)?raw.workspaces:[]);
   }
   $("compactOpen").addEventListener("click",function(){setCompact(true)});
   $("compactBack").addEventListener("click",function(){setCompact(false)});
@@ -785,12 +933,15 @@ body.cozy .days{padding:0 16px}
       if(!s)return;
       if(s.alpha!=null)applyAlpha(s.alpha,true);
       if(s.density)applyDensity(s.density);
+      if(Array.isArray(s.workspaces))applyWorkspaces(s.workspaces);
       if(state.compact)setCompact(true);
-    }).catch(function(){});
+      state.ready=true;
+    }).catch(function(){state.ready=true;});
   });
   // 网页版没有桥接：沿用上次的精简窗开关
   setTimeout(function(){
     if(!api&&!state.desktop&&localStorage.getItem("tt_compact")==="1")setCompact(true);
+    if(!api)state.ready=true;
   },1200);
   ["range","by","unit"].forEach(function(k){
     $(k+"Group").addEventListener("click",function(e){
@@ -801,7 +952,9 @@ body.cozy .days{padding:0 16px}
   $("project").addEventListener("change",function(e){state.project=norm(e.target.value);load(false,true)});
   $("effective").addEventListener("change",function(e){state.effective=e.target.checked;load(false,true)});
   $("refresh").addEventListener("click",function(){load(true,true)});
-  load(false);
+  // 独立工作区子页只轮询自己的接口，不启动主面板的快照轮询
+  if(state.workspace)loadWorkspace(false);
+  else load(false);
 })();
 </script>
 </body>

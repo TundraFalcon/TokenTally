@@ -4,6 +4,7 @@
 
 use crate::config::APP_HTML;
 use crate::store::{append_records, load_db, Query, Shared};
+use crate::ui::{Proxy, UserEvent};
 use crate::ui_settings;
 use crate::win32;
 use serde_json::{json, Value};
@@ -19,13 +20,13 @@ const SHIM: &str = r#"<script>
     if(m==="enter_compact"){q="?w="+encodeURIComponent(args[0])+"&h="+encodeURIComponent(args[1]);opt.method="POST";}
     else if(m==="apply_alpha"){q="?v="+encodeURIComponent(args[0]);opt.method="POST";}
     else if(m==="save_settings"){opt.method="POST";body=JSON.stringify(args[0]||{});}
-    else if(m==="exit_compact"){opt.method="POST";}
+    else if(m==="open_workspaces"||m==="exit_compact"){opt.method="POST";}
     if(body!==null)opt.body=body;
     return fetch("/api/ui/"+m+q,opt).then(function(r){return r.json()})
       .catch(function(){return {ok:false}});
   }
   var api={};
-  ["load_settings","save_settings","enter_compact","exit_compact","apply_alpha"].forEach(function(m){
+  ["load_settings","save_settings","enter_compact","exit_compact","apply_alpha","open_workspaces"].forEach(function(m){
     api[m]=function(){return req(m,[].slice.call(arguments));};
   });
   window.pywebview={api:api};
@@ -164,7 +165,7 @@ fn snapshot_of(shared: &Arc<Shared>, q: &std::collections::HashMap<String, Strin
     live.snapshot(&query)
 }
 
-fn handle(shared: &Arc<Shared>, req: &Request, stream: &mut TcpStream) {
+fn handle(shared: &Arc<Shared>, proxy: &Proxy, req: &Request, stream: &mut TcpStream) {
     match (req.method.as_str(), req.path.as_str()) {
         ("GET", "/") | ("GET", "/index.html") => {
             let q = query_map(&req.query);
@@ -183,6 +184,15 @@ fn handle(shared: &Arc<Shared>, req: &Request, stream: &mut TcpStream) {
             let q = query_map(&req.query);
             let snap = snapshot_of(shared, &q);
             respond_json(stream, 200, &snap);
+        }
+        ("GET", "/api/workspaces") | ("POST", "/api/workspaces") => {
+            if req.method == "POST" {
+                let mut live = shared.live.lock().unwrap();
+                live.scan();
+            }
+            let folders = ui_settings::load().workspaces;
+            let live = shared.live.lock().unwrap();
+            respond_json(stream, 200, &live.workspace_view(&folders));
         }
         ("POST", "/api/refresh") => {
             {
@@ -232,6 +242,10 @@ fn handle(shared: &Arc<Shared>, req: &Request, stream: &mut TcpStream) {
                 200,
                 &json!({"ok": saved.is_some(), "path": saved.map(|p| p.to_string_lossy().to_string())}),
             );
+        }
+        ("POST", "/api/ui/open_workspaces") | ("GET", "/api/ui/open_workspaces") => {
+            let sent = proxy.send_event(UserEvent::OpenWorkspace).is_ok();
+            respond_json(stream, 200, &json!({"ok": sent}));
         }
         ("POST", "/api/ui/enter_compact") | ("GET", "/api/ui/enter_compact") => {
             let q = query_map(&req.query);
@@ -302,7 +316,7 @@ fn merge_db(shared: &Arc<Shared>, source: &str) -> Result<Value, String> {
 }
 
 /// 启动 HTTP 服务，返回实际监听端口。
-pub fn start(shared: Arc<Shared>, port: u16) -> u16 {
+pub fn start(shared: Arc<Shared>, port: u16, proxy: Proxy) -> u16 {
     let listener = TcpListener::bind(("127.0.0.1", port))
         .or_else(|_| TcpListener::bind(("127.0.0.1", 0)))
         .or_else(|_| TcpListener::bind(("127.0.0.1", 8765)))
@@ -312,9 +326,10 @@ pub fn start(shared: Arc<Shared>, port: u16) -> u16 {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { continue };
             let shared = shared.clone();
+            let proxy = proxy.clone();
             std::thread::spawn(move || {
                 if let Some(req) = read_request(&mut stream) {
-                    handle(&shared, &req, &mut stream);
+                    handle(&shared, &proxy, &req, &mut stream);
                 }
             });
         }

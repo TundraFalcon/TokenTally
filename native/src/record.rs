@@ -16,6 +16,8 @@ pub struct Record {
     pub platform: String,
     pub model: String,
     pub project: String,
+    /// 日志里的原始工作目录；仅用于按用户所选文件夹归类，不参与指纹。
+    pub cwd: String,
     pub requests: i64,
     pub uncached_in: i64,
     pub cached_in: i64,
@@ -41,6 +43,7 @@ impl Record {
             "platform": self.platform,
             "model": self.model,
             "project": self.project,
+            "cwd": self.cwd,
             "requests": self.requests,
             "uncached_in": self.uncached_in,
             "cached_in": self.cached_in,
@@ -68,6 +71,8 @@ impl Record {
                     p
                 }
             },
+            // 旧库没有 cwd 字段：回退到项目名，保证历史数据也能参与文件夹归类
+            cwd: s("cwd"),
             requests: i("requests"),
             uncached_in: i("uncached_in"),
             cached_in: i("cached_in"),

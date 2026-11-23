@@ -17,8 +17,10 @@ pub const WB: &str = "WorkBuddy";
 pub struct CodexState {
     turn_model: HashMap<String, String>,
     turn_project: HashMap<String, String>,
+    turn_cwd: HashMap<String, String>,
     last_model: Option<String>,
     last_project: Option<String>,
+    last_cwd: Option<String>,
 }
 
 impl CodexState {
@@ -101,8 +103,10 @@ pub fn parse_codex(
             if let Some(cwd) = payload.get("cwd").and_then(|x| x.as_str()) {
                 let p = project_from_cwd(cwd);
                 st.last_project = Some(p.clone());
+                st.last_cwd = Some(cwd.to_string());
                 if !tid.is_empty() {
-                    st.turn_project.insert(tid, p);
+                    st.turn_project.insert(tid.clone(), p);
+                    st.turn_cwd.insert(tid, cwd.to_string());
                 }
             }
         } else if kind == "token_usage_record" {
@@ -120,6 +124,12 @@ pub fn parse_codex(
                 .cloned()
                 .or_else(|| st.last_project.clone())
                 .unwrap_or_else(|| "未归类".to_string());
+            let cwd = st
+                .turn_cwd
+                .get(tid)
+                .cloned()
+                .or_else(|| st.last_cwd.clone())
+                .unwrap_or_default();
             let ts_str = v.get("timestamp").and_then(|x| x.as_str()).unwrap_or("");
             let epoch = timeutil::parse_iso(ts_str).unwrap_or(0.0);
             if epoch <= 0.0 {
@@ -145,6 +155,7 @@ pub fn parse_codex(
                 platform: CODEX.to_string(),
                 model,
                 project,
+                cwd,
                 requests: 1,
                 uncached_in: uncached,
                 cached_in: cached,
@@ -243,6 +254,8 @@ pub fn parse_workbuddy(
             platform: WB.to_string(),
             model: model.to_string(),
             project: st.project.clone(),
+            // WorkBuddy 日志里没有 cwd，项目目录名就是可用的工作地址标识
+            cwd: st.project.clone(),
             requests: 1,
             uncached_in: uncached,
             cached_in: cached,

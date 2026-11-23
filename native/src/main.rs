@@ -29,7 +29,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use store::{Live, Query, Shared};
 
-pub const VERSION: &str = "0.6.0";
+pub const VERSION: &str = "0.7.0";
 const NORMAL_W: i32 = 1180;
 const NORMAL_H: i32 = 820;
 
@@ -243,7 +243,10 @@ fn run_desktop(port: u16, compact_arg: bool) -> i32 {
     let mut live = Live::new(conf, db);
     live.scan();
     let shared = Arc::new(Shared::new(live));
-    let actual = server::start(shared.clone(), port);
+    let event_loop = ui::new_event_loop();
+    let proxy = event_loop.create_proxy();
+    let actual = server::start(shared.clone(), port, proxy.clone());
+    *shared.base_url.lock().unwrap() = format!("http://127.0.0.1:{}", actual);
     store::spawn_scanner(shared.clone());
 
     let settings = ui_settings::load();
@@ -266,7 +269,8 @@ fn run_desktop(port: u16, compact_arg: bool) -> i32 {
     } else {
         (NORMAL_W, NORMAL_H)
     };
-    match ui::run(shared, url, compact, w, h) {
+    let workspace_url = format!("http://127.0.0.1:{}/?oswin=1&workspace=1", actual);
+    match ui::run(shared, url, workspace_url, compact, w, h, event_loop, proxy) {
         Ok(()) => 0,
         Err(e) => {
             write_log(&e);
@@ -282,7 +286,9 @@ fn run_web(port: u16) -> i32 {
     let mut live = Live::new(conf, db);
     live.scan();
     let shared = Arc::new(Shared::new(live));
-    let actual = server::start(shared.clone(), port);
+    let _event_loop = ui::new_event_loop();
+    let proxy = _event_loop.create_proxy();
+    let actual = server::start(shared.clone(), port, proxy);
     store::spawn_scanner(shared.clone());
     let url = format!("http://127.0.0.1:{}/", actual);
     println!("TokenTally v{} 实时面板已启动：{}", VERSION, url);

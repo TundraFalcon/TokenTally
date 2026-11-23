@@ -9,6 +9,8 @@ pub struct Settings {
     pub density: String,
     pub compact: bool,
     pub pos: Option<(i32, i32)>,
+    /// 用户指定为「工作地址」的文件夹；记录按这些文件夹优先分类。
+    pub workspaces: Vec<String>,
 }
 
 impl Default for Settings {
@@ -18,6 +20,7 @@ impl Default for Settings {
             density: "compact".into(),
             compact: false,
             pos: None,
+            workspaces: Vec::new(),
         }
     }
 }
@@ -46,6 +49,19 @@ pub fn sanitize(v: &Value) -> Settings {
         }
     }
     s.compact = v.get("compact").and_then(|x| x.as_bool()).unwrap_or(false);
+    if let Some(arr) = v.get("workspaces").and_then(|x| x.as_array()) {
+        for item in arr {
+            let Some(text) = item.as_str() else { continue };
+            let path = text.trim().replace('/', "\\");
+            if path.is_empty() || s.workspaces.iter().any(|x| x.eq_ignore_ascii_case(&path)) {
+                continue;
+            }
+            s.workspaces.push(path);
+            if s.workspaces.len() >= 50 {
+                break;
+            }
+        }
+    }
     if let Some(p) = v.get("pos").filter(|x| x.is_object()) {
         if let (Some(x), Some(y)) = (
             p.get("x").and_then(|v| v.as_i64()),
@@ -83,11 +99,16 @@ pub fn save(patch: &Value) -> Option<PathBuf> {
     if let Some(c) = patch.get("compact").and_then(|x| x.as_bool()) {
         current.compact = c;
     }
+    if let Some(arr) = patch.get("workspaces").and_then(|x| x.as_array()) {
+        let merged = json!({"workspaces": arr});
+        current.workspaces = sanitize(&merged).workspaces;
+    }
     let body = json!({
         "alpha": current.alpha,
         "density": current.density,
         "compact": current.compact,
         "pos": current.pos.map(|(x, y)| json!({"x": x, "y": y})),
+        "workspaces": current.workspaces,
     });
     let text = serde_json::to_string_pretty(&body).unwrap_or_default();
     for path in candidates() {
@@ -107,5 +128,6 @@ pub fn to_json(s: &Settings) -> Value {
         "density": s.density,
         "compact": s.compact,
         "pos": s.pos.map(|(x, y)| json!({"x": x, "y": y})),
+        "workspaces": s.workspaces,
     })
 }

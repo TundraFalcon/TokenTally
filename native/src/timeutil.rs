@@ -171,6 +171,7 @@ pub fn parse_iso(s: &str) -> Option<f64> {
 }
 
 /// 本地日期字符串（"YYYY-MM-DD"）→ 该日 0 点的时间戳，用于范围过滤。
+#[allow(dead_code)]
 pub fn date_ge(a: &str, b: &str) -> bool {
     a >= b
 }

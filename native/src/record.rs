@@ -157,6 +157,7 @@ pub fn cost(
     )
 }
 
+#[allow(dead_code)]
 pub fn fmt_compact(n: f64) -> String {
     if n >= 1e9 {
         format!("{:.2}B", n / 1e9)

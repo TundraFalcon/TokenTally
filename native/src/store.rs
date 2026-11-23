@@ -242,6 +242,7 @@ impl Live {
         }
     }
 
+    #[allow(dead_code)]
     pub fn platform_names(&self) -> Vec<String> {
         self.conf.platforms.keys().cloned().collect()
     }
@@ -254,6 +255,7 @@ impl Live {
         }
     }
 
+    #[allow(dead_code)]
     fn specs(&self) -> &BTreeMap<String, PlatformSpec> {
         &self.conf.platforms
     }
@@ -399,7 +401,7 @@ impl Live {
                 let mut data = std::mem::take(&mut cursor.carry);
                 data.extend_from_slice(&chunk);
                 let lines_owned: Vec<String>;
-                let mut new_carry: Vec<u8> = Vec::new();
+                let new_carry: Vec<u8>;
                 match data.iter().rposition(|b| *b == b'\n') {
                     Some(pos) => {
                         let head = &data[..=pos];
@@ -503,6 +505,7 @@ impl Live {
         out
     }
 
+    #[allow(dead_code)]
     pub fn stats(&self) -> BTreeMap<String, (i64, usize)> {
         let mut out = BTreeMap::new();
         for name in self.conf.platforms.keys() {
@@ -602,7 +605,7 @@ impl Live {
                     b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal)
                 });
             }
-            for (_, ms, tv, c) in &prepared {
+            for (_, _ms, tv, c) in &prepared {
                 tok_sum += *tv as i64;
                 if let Some(v) = c {
                     usd_sum += v;

@@ -60,4 +60,6 @@
 
 Rust 原生内核（v0.6.0 起为交付主线）：根目录 `launch_latest.bat` 是「最新未打包版本」的统一启动入口——每次从当前工作树增量编译 `native/target/release` 后启动，参数原样透传，不读取 `dist\`。等价手动命令：`cargo build --release`（工作目录 `native/`，gnu 目标需 binutils 在 `$PATH`），产物 `native/target/release/tokentally.exe`，自检 `tokentally.exe --selftest`，数据校验 `tokentally.exe --check`；模块职责见设计 §4.3。
 
+设置内数据管理（v0.8.0）：`GET /api/data/info|preview|export`、`POST /api/data/import|clear/prepare|clear`；存档目录为 `settings.json` 的 `archive_dir`。改动导出/导入/清库逻辑时必读设计 §5.3.4、devlog §10，并回归隔离目录（exe 副本单独放置）测试，避免直接清空开发库。
+
 规则 → 工程规范；路径与路由 → 本索引；版本 → src/version.py；设计 → design_doc；当前工作区状态 → Git 与项目指南；历史证据 → devlog 和 archive。长期日志尚未达到分卷门槛，暂保留单文件。

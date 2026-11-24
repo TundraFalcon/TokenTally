@@ -312,6 +312,16 @@ Python 版功能已完整移植到 `native/`，同一套数据口径用 Rust 重
 - 「打开工作区子页」按钮经 `api.open_workspaces()` 发 `UserEvent::OpenWorkspace`，由 tao 主线程新建一个独立窗口加载 `/?workspace=1`；同一时刻只允许一个子页，关闭后可再次打开。网页版降级为 `window.open`。
 - 子页只轮询 `/api/workspaces`，与主面板的 `/api/snapshot` 互不干扰；接口按分组返回 Token、请求数、缓存命中率、积分、费用、平台分布和 Top 5 模型。
 
+### 5.3.4 设置内的 README 与数据管理（v0.8.0）
+
+界面设置面板不再只管外观，README 与全部数据操作收进同一个面板，避免用户去翻外部文件或命令行：
+
+- **README**：可折叠区，说明数据来源、看板/工作区/精简窗用法、数据存放位置与常用命令行参数；桌面与网页版共用同一份模板。
+- **存档目录**：`settings.json` 的 `archive_dir`（空值时为 exe 同目录 `archives\`），同时作为导出文件与清空前备份的落点；导出时自动建目录，文件名带范围标签与时间戳，重名自动加序号。
+- **片段导出**：`GET /api/data/export` 接受 `range`（all/today/week/month/last7/last30/custom）、`start`/`end` 本地日期、平台、项目、模型名包含匹配；`GET /api/data/preview` 用同一套过滤函数先给条数与 Token 预览。导出首行 `_meta` 记录筛选条件与条数，其余为与本地库逐字段相同的 JSONL，可直接再导入。
+- **合并导入**：`POST /api/data/import` 接受文件内容或服务端路径；按 `fingerprint` 与现有库、导入批次内部双重去重，坏行跳过并计数；追加写后 `reload()`，不覆盖既有记录。JSONL 与 JSON 数组都兼容，请求体上限 64 MB，界面另做 50 MB 提示。
+- **清空与防回灌**：`POST /api/data/clear/prepare` 发放 180 秒令牌并回报条数/备份目录；`POST /api/data/clear` 要求令牌 + 输入「清空」双确认。服务端先备份本地库，再写 `<db>.cleared.json` 的 `cutoff`（epoch 秒），清空库与内存记录并保留扫描游标。扫描器丢弃 `timestamp < cutoff` 的日志行，因此重启后旧日志不会重新入库；用户仍可主动导入旧备份恢复历史。
+
 ### 5.4 时间范围口径
 
 | 选项 | 起点 | 说明 |

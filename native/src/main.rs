@@ -29,7 +29,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use store::{Live, Query, Shared};
 
-pub const VERSION: &str = "0.8.0";
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const NORMAL_W: i32 = 1180;
 const NORMAL_H: i32 = 820;
 

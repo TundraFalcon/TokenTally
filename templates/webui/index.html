@@ -109,18 +109,23 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--uncached);outl
   .reqhead,.reqs{--req-cols:58px minmax(70px,1fr) minmax(120px,1fr) 56px 64px}
   .reqhead .c-proj,.reqs .c-proj{display:none}
 }
-.daily{display:flex;align-items:flex-end;gap:3px;height:150px;padding:8px 12px 0;
-  border-bottom:1px solid var(--line)}
-.dbar{flex:1;min-width:4px;display:flex;flex-direction:column;justify-content:flex-end;
-  height:100%;position:relative}
+.daily,.days{--day-w:8px;--day-gap:4px;display:grid;
+  grid-template-columns:repeat(var(--day-count,30),var(--day-w));gap:var(--day-gap);
+  justify-content:start;padding:0 12px}
+.daily{align-items:flex-end;height:150px;padding-top:8px;border-bottom:1px solid var(--line)}
+.dbar{width:var(--day-w);height:100%;display:flex;flex-direction:column;justify-content:flex-end;
+  position:relative}
 .dbar .stack{display:flex;flex-direction:column;justify-content:flex-end;height:100%;overflow:hidden}
 .dbar .stack > div{width:100%;flex:none}
 .dbar .tip{display:none;position:absolute;bottom:100%;left:50%;transform:translateX(-50%);
   background:var(--fg);color:var(--bg);font-size:11px;padding:4px 7px;border-radius:5px;
   white-space:nowrap;z-index:2}
 .dbar:hover .tip{display:block}
-.days{display:flex;justify-content:space-between;color:var(--dim);font-size:10.5px;
-  margin-top:5px;padding:0 12px}
+.days{color:var(--dim);font-size:10.5px;margin-top:5px}
+.days span{text-align:center;white-space:nowrap}
+@media(max-width:760px){
+  .daily,.days{--day-w:5px;--day-gap:2px}
+}
 .foot{color:var(--dim);font-size:11.5px;margin-top:10px;line-height:1.6}
 .warn{color:var(--warn);background:var(--warn-bg);border-radius:6px;padding:4px 8px;display:inline-block}
 .empty{color:var(--dim);font-size:13px;padding:18px 0;text-align:center}
@@ -736,6 +741,10 @@ body.cozy .days{padding:0 16px}
 
     var days=s.daily||[],peak=0;
     days.forEach(function(d){peak=Math.max(peak,d.total||0)});
+    var dayCount=Math.max(days.length,1);
+    ["daily","days"].forEach(function(id){
+      $(id).style.setProperty("--day-count",dayCount)
+    });
     $("daily").innerHTML=days.map(function(d){
       var h=function(v){return peak?(v/peak*100).toFixed(2)+"%":"0%"};
       var name=d.date.slice(5);
@@ -747,7 +756,7 @@ body.cozy .days{padding:0 16px}
         '</div></div>';
     }).join("");
     $("days").innerHTML=days.map(function(d,i){
-      return (i%5===0||i===days.length-1)?'<span>'+esc(d.date.slice(5))+'</span>':''}).join("");
+      return (i%5===0||i===days.length-1)?'<span>'+esc(d.date.slice(5))+'</span>':'<span></span>'}).join("");
 
     var warn=s.last_error?'<span class="warn">扫描异常，详见后台</span> ':'';
     $("foot").innerHTML=warn+"版本 "+esc(s.version||"")+" · 记录 "+Number(s.records||0).toLocaleString()+

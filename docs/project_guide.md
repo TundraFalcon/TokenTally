@@ -6,12 +6,13 @@
 > **何时别读**：查全量路径请读 AI 工作流索引
 > **关键词**：接手 / 状态 / 启动 / 目录
 
-## 项目现状（2026-11-21）
+## 项目现状（2026-11-24）
 
 - 本地优先、只读扫描 AI 客户端日志；已实测 Codex / WorkBuddy，其他平台不宣称支持。
-- Python 标准库解析 + 原生 WebUI + 本地 HTTP + pywebview；Windows 优先，单 exe 分发。
-- 源码版本 v0.5.0，既有 Git 最新版本 v0.4.2（`d8938d5`）。工作区已有 v0.5.0 功能改动，不能视为已提交发行基线。
-- `dist/TokenTally.exe` 已存在；历史自检和窗口验证见 devlog。本次整理不重启、不重打包。
+- 桌面交付主线为 Rust 原生扫描、存储、HTTP 与 Wry/Tao 窗口；Python 兼容实现用于 CLI 和回归，不是发行构建路径。
+- 当前版本 v0.9.0；Rust 版本权威为 `native/Cargo.toml`，`src/version.py` 同步兼容版记录。工作树可能含未提交改动，开始任务必须复查 Git 状态。
+- 首次桌面启动自动扫描并弹窗告知本地数据库路径；默认在 exe 同级 `tokentally.jsonl`，设置中可更改。目标库存在时按 fingerprint 合并，原库保留。
+- Rust release 采用体积优化、LTO、单 codegen unit、panic abort 与 strip；发行脚本生成版本化目录和 ZIP，两者只含 exe。`dist` 根目录可能包含运行数据，禁止打包时清理或收集。
 - 本地库为 `tokentally.jsonl`，可备份与幂等合并；不修改平台原始日志。
 - 项目目录已于 2026-11-21 更名为 `H:\TokenTally`；下列命令使用更名后的真实目录。
 
@@ -36,7 +37,13 @@ Set-Location -LiteralPath 'H:\TokenTally'
 python app.py --version
 python app.py
 python -m unittest discover -s tests -p "test_*.py"
-python tools/build_exe.py --selftest
+```
+
+Rust 回归与最后打包：
+
+```powershell
+cargo test --manifest-path native/Cargo.toml --offline --locked
+pwsh -File tools/package_native.ps1
 ```
 
 最终用户使用方式、数据合并和迁移见 [使用与迁移说明](使用与迁移说明.md)。本次文档迁移不清理本地库、临时库、构建日志或既有工作区改动。

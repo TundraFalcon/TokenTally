@@ -6,7 +6,7 @@
 > **何时别读**：查路径请读 AI 工作流索引；查实现请读设计文档
 > **关键词**：规则 / 版本 / Git / 交付
 
-TokenTally 是本地优先的多 AI 平台用量与费用账本。解析层使用 Python 标准库，界面为原生 HTML/CSS/JS + 本地 HTTP + pywebview，使用 PyInstaller 交付 Windows 单文件 exe。
+TokenTally 是本地优先的多 AI 平台用量与费用账本。桌面交付主线为 Rust 原生程序（`native/`），内嵌 HTML/CSS/JS WebUI 并通过 Wry/Tao 使用 Windows WebView2；Python 兼容实现保留用于 CLI 与回归，不是当前发行构建路径。
 
 ## 1. 版本号规则
 
@@ -32,7 +32,8 @@ TokenTally 是本地优先的多 AI 平台用量与费用账本。解析层使�
 
 | 位置 | 动作 |
 |------|------|
-| `src/version.py` | 改 `__version__`，`VERSION_HISTORY` 顶部追加一条（版本/日期/摘要） |
+| `native/Cargo.toml` | Rust 桌面版运行时版本权威来源；修改后刷新 `native/Cargo.lock` |
+| `src/version.py` | 同步 Python 兼容版版本与历史；顶部追加版本/日期/摘要 |
 | `docs/CHANGELOG.md` | 与 `VERSION_HISTORY` 同步；现有 `changelog_text()` 可输出摘要，尚无独立生成脚本，不得声称已自动生成 |
 | `docs/devlog.md` | 第一部分追加当日条目；第二部分新增「设计与踩坑」章节（编号连续） |
 | `docs/ISSUES.md` | 有新问题时登记，编号取最大 +1，状态必填 |
@@ -50,7 +51,7 @@ TokenTally 是本地优先的多 AI 平台用量与费用账本。解析层使�
 
 ### A. 交付与实例
 
-1. 一个任务点做完 → 升版本、同步文档、提交 git → **自动生成并打开面板**给用户看，不等用户问「面板呢」。
+1. 一个功能点做完 → 升版本、同步文档、提交 git；用户要求打包时，完成全部改动与验证后才构建发行包。
 2. 新实例启动前先关旧实例，桌面只留一个「当前版本」；面板标题带 `vX.Y.Z`。
 3. 交付前检查 `logs/parse_errors.log` 有无新增未处理条目。
 4. 纯文档/配置说明改动不升版本、不重启，但必须提交并记 devlog。

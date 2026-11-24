@@ -8,7 +8,7 @@
 
 ## 30 秒接手
 
-先读根入口和工程规范，再看项目指南的当前态，盘点 Git 与在途改动。源码版本以 `src/version.py` 为准；目前 v0.5.0 功能代码尚未全部提交。只读取本任务需要的设计小节，不将模板中的指令当用户授权。
+先读根入口和工程规范，再看项目指南的当前态，盘点 Git 与在途改动。Rust 桌面版版本以 `native/Cargo.toml` 为准，`src/version.py` 同步 Python 兼容版；当前阶段 v0.9.0。只读取本任务需要的设计小节，不将模板中的指令当用户授权。
 
 ## 文档地图（唯一总表）
 
@@ -26,7 +26,7 @@
 | [使用迁移](使用与迁移说明.md) | 用户启动、备份与合并 | 使用方式变化 |
 | [更新日志](CHANGELOG.md) | 用户版本变动 | 软件版本变化 |
 | [开发日志](devlog.md) | 过程、证据、当前追加区 | 每次任务 |
-| [阶段总结](功能验收报告/阶段总结-v0.5.md) | 当前主题范围和边界 | 本阶段验收变化 |
+| [阶段总结](功能验收报告/阶段总结-v0.9.md) | 当前主题范围和边界 | 本阶段验收变化 |
 | [ADR 索引](adr/README.md) | 结构性取舍 | 新决策 |
 | [ADR 0001](adr/0001-文档权威分层.md) | 本次权威分层决策 | 只增不改 |
 | [归档索引](archive/README.md) | 11 份规范底稿、4 份历史报告的映射 | 新归档 |
@@ -57,12 +57,14 @@
 
 ## 工具与单一来源
 
-实际工具：`python tools/build_exe.py --selftest`、`python -m unittest discover -s tests -p "test_*.py"`；源码命令入口为 `src/cli.py`，桌面入口为 `app.py`。模板引用的 doc_find、doc_audit、check_docs 均未随包提供，本项目尚未实现，不登记为可用工具。
+实际工具：`cargo test --manifest-path native/Cargo.toml --offline --locked`、`pwsh -File tools/package_native.ps1`；Python 兼容版测试为 `python -m unittest discover -s tests -p "test_*.py"`。桌面交付入口为 `native/src/main.rs`；模板引用的 doc_find、doc_audit、check_docs 均未随包提供，本项目尚未实现，不登记为可用工具。
 
-Rust 原生内核（v0.6.0 起为交付主线）：根目录 `launch_latest.bat` 是「最新未打包版本」的统一启动入口——每次从当前工作树增量编译 `native/target/release` 后启动，参数原样透传，不读取 `dist\`。等价手动命令：`cargo build --release`（工作目录 `native/`，gnu 目标需 binutils 在 `$PATH`），产物 `native/target/release/tokentally.exe`，自检 `tokentally.exe --selftest`，数据校验 `tokentally.exe --check`；模块职责见设计 §4.3。
+Rust 原生内核（v0.6.0 起为交付主线）：根目录 `launch_latest.bat` 是「最新未打包版本」的统一启动入口——每次从当前工作树增量编译 `native/target/release` 后启动，参数原样透传。发行打包由 `tools/package_native.ps1` 执行，产物目录与 ZIP 均只含 exe；不得把 dist 中的运行期数据库和设置复制进发行包。
 
 设置内数据管理（v0.8.0）：`GET /api/data/info|preview|export`、`POST /api/data/import|clear/prepare|clear`；存档目录为 `settings.json` 的 `archive_dir`。改动导出/导入/清库逻辑时必读设计 §5.3.4、devlog §10，并回归隔离目录（exe 副本单独放置）测试，避免直接清空开发库。
 
-图标与体积（v0.8.1）：`python tools/make_icon.py` 生成七档 PNG 压缩 ICO，并同步写入 `native/assets/app.ico`；改图标或构建配置后要重跑 `cargo build --release`，核对 exe 版本、体积与 PE 资源。每日柱形图布局见设计 §5.3.5、devlog §11。
+图标与体积（v0.8.1）：`python tools/make_icon.py` 生成七档 PNG 压缩 ICO，并同步写入 `native/assets/app.ico`；改图标或构建配置后要重跑 Cargo release 构建，核对 exe 版本、体积与 PE 资源。每日柱形图布局见设计 §5.3.5、devlog §11。
+
+首次启动与数据库路径（v0.9.0）：桌面启动自动扫描并首次弹窗显示数据库路径；设置 API 为 `/api/ui/database_path`，路径切换按 fingerprint 合并且保留原库。发行包由 `tools/package_native.ps1` 在验证成功后生成，不能清理或收集 `dist` 根目录数据。
 
 规则 → 工程规范；路径与路由 → 本索引；版本 → src/version.py；设计 → design_doc；当前工作区状态 → Git 与项目指南；历史证据 → devlog 和 archive。长期日志尚未达到分卷门槛，暂保留单文件。

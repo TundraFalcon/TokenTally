@@ -329,6 +329,13 @@ Python 版功能已完整移植到 `native/`，同一套数据口径用 Rust 重
 - **图标与资源**：`tools/make_icon.py` 是图标唯一来源，生成七档 PNG 压缩 ICO 并同步写入 `native/assets/app.ico`；`windres` 把图标与版本信息写进 PE 资源。Rust 构建关闭 wry 的 `drag-drop` / `protocol` / `objc-exception` 默认特性，这些能力未被界面使用。
 - **版本单一来源**：Rust 运行时版本常量取 `CARGO_PKG_VERSION`，与 `src/version.py`、`Cargo.toml` 同步升版，避免窗口标题、自检输出与发行版本脱节。
 
+### 5.3.6 首次扫描与本地数据库位置（v0.9.0）
+
+- **首次桌面启动**：确保数据库文件可用后执行日志扫描；首次运行完成后弹窗显示新增记录数与实际 JSONL 路径。此提示由桌面主程序触发，`--web` 模式不显示该桌面弹窗。
+- **默认位置**：`tokentally.jsonl` 位于 exe 同级目录；用户可在设置输入 `.jsonl` 路径，相对路径按 exe 所在目录解析。路径设置保存在 `settings.json`，exe 目录不可写时回退 `%LOCALAPPDATA%\\TokenTally`。
+- **切换规则**：校验扩展名并创建父目录。目标库不存在时复制当前库及游标/清空状态侧车；目标已存在时按 fingerprint 合并。原数据库不删除。切换失败恢复当前库与设置。
+- **精简发行**：`tools/package_native.ps1` 读取 Cargo 版本，release 构建后依次验证 `--version`、`--selftest`，再输出版本目录与 ZIP；两者都只包含单个 exe，且同版本产物已存在时拒绝覆盖。
+
 ### 5.4 时间范围口径
 
 | 选项 | 起点 | 说明 |

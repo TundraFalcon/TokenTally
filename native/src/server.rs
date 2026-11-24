@@ -2,7 +2,7 @@
 //!
 //! 同时承载界面与窗口控制接口（/api/ui/*），供内嵌 WebView 的精简窗调用。
 
-use crate::config::APP_HTML;
+use crate::config::{self, APP_HTML};
 use crate::record::Record;
 use crate::store::{append_records, load_db, Query, Shared};
 use crate::timeutil;
@@ -659,6 +659,13 @@ fn handle(shared: &Arc<Shared>, proxy: &Proxy, req: &Request, stream: &mut TcpSt
         }
         ("GET", "/api/ui/load_settings") => {
             let mut v = ui_settings::to_json(&ui_settings::load());
+            v["database_path"] = json!(shared
+                .live
+                .lock()
+                .unwrap()
+                .db_path
+                .to_string_lossy()
+                .to_string());
             v["ok"] = json!(true);
             respond_json(stream, 200, &v);
         }
@@ -670,6 +677,30 @@ fn handle(shared: &Arc<Shared>, proxy: &Proxy, req: &Request, stream: &mut TcpSt
                 200,
                 &json!({"ok": saved.is_some(), "path": saved.map(|p| p.to_string_lossy().to_string())}),
             );
+        }
+        ("POST", "/api/ui/database_path") => {
+            let patch: Value = serde_json::from_str(&req.body).unwrap_or(Value::Null);
+            let raw = patch.get("path").and_then(|x| x.as_str()).unwrap_or("").trim();
+            let conf = config::load_config();
+            let target = if raw.is_empty() {
+                config::db_path(&conf, None)
+            } else {
+                let path = config::expand_home(raw);
+                if path.is_absolute() { path } else { config::exe_dir().join(path) }
+            };
+            let mut live = shared.live.lock().unwrap();
+            let previous = live.db_path.clone();
+            if let Err(e) = live.switch_database(target) {
+                respond_json(stream, 400, &json!({"ok": false, "error": e}));
+                return;
+            }
+            let current = live.db_path.to_string_lossy().to_string();
+            if ui_settings::save(&json!({"database_path": if raw.is_empty() { "" } else { &current }})).is_none() {
+                let _ = live.switch_database(previous);
+                respond_json(stream, 500, &json!({"ok": false, "error": "设置无法保存；数据库位置已恢复"}));
+                return;
+            }
+            respond_json(stream, 200, &json!({"ok": true, "database_path": current}));
         }
         ("POST", "/api/ui/open_workspaces") | ("GET", "/api/ui/open_workspaces") => {
             let sent = proxy.send_event(UserEvent::OpenWorkspace).is_ok();

@@ -102,8 +102,13 @@ pub fn delete_fingerprints(path: &Path, fps: &HashSet<String>) {
 
 /// 游标状态文件：与本地库同目录、同名加 .state.json。
 fn state_path(db: &Path) -> PathBuf {
+    sidecar_path(db, "state.json")
+}
+
+fn sidecar_path(db: &Path, suffix: &str) -> PathBuf {
     let mut name = db.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-    name.push_str(".state.json");
+    name.push('.');
+    name.push_str(suffix);
     db.with_file_name(name)
 }
 
@@ -149,9 +154,7 @@ fn save_state(db: &Path, rows: usize, files: &HashMap<String, (u64, i64, u64, u6
 
 /// 清空标记：记录清空时刻，扫描器据此丢弃更早的日志行，避免「清空后又被扫回来」。
 fn cutoff_path(db: &Path) -> PathBuf {
-    let mut name = db.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-    name.push_str(".cleared.json");
-    db.with_file_name(name)
+    sidecar_path(db, "cleared.json")
 }
 
 pub fn load_cutoff(db: &Path) -> f64 {
@@ -262,6 +265,71 @@ impl Live {
             last_error: None,
             cutoff,
         }
+    }
+
+    /// 切换本地库文件时保留当前记录；目标库已存在时按 fingerprint 合并。
+    /// 原文件保留为备份，游标随新库一起恢复或在后台重新建立。
+    pub fn switch_database(&mut self, target: PathBuf) -> Result<(), String> {
+        if target == self.db_path {
+            return Ok(());
+        }
+        if target.is_dir() {
+            return Err("数据库路径必须是 .jsonl 文件，不能是文件夹".into());
+        }
+        if target.extension().and_then(|x| x.to_str()) != Some("jsonl") {
+            return Err("数据库文件名必须以 .jsonl 结尾".into());
+        }
+        let parent = target
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .ok_or_else(|| "数据库路径缺少所在文件夹".to_string())?;
+        fs::create_dir_all(parent).map_err(|e| format!("无法创建数据库文件夹：{}", e))?;
+
+        let source_key = fs::canonicalize(&self.db_path).unwrap_or_else(|_| self.db_path.clone());
+        let target_key = if target.exists() {
+            fs::canonicalize(&target).unwrap_or_else(|_| target.clone())
+        } else {
+            target.clone()
+        };
+        if source_key == target_key {
+            self.db_path = target;
+            return Ok(());
+        }
+
+        let source_rows = load_db(&self.db_path);
+        if target.exists() {
+            ensure_db(&target).map_err(|e| format!("无法打开目标数据库：{}", e))?;
+            let known: HashSet<String> = load_db(&target)
+                .into_iter()
+                .map(|r| r.fingerprint)
+                .collect();
+            let fresh: Vec<Record> = source_rows
+                .into_iter()
+                .filter(|r| !known.contains(&r.fingerprint))
+                .collect();
+            if !fresh.is_empty() && append_records(&target, &fresh) != fresh.len() {
+                return Err("无法将现有记录合并到目标数据库".into());
+            }
+            let cutoff = load_cutoff(&target).max(self.cutoff);
+            if cutoff > 0.0 {
+                save_cutoff(&target, cutoff);
+            }
+        } else {
+            fs::copy(&self.db_path, &target)
+                .map_err(|e| format!("复制现有数据库失败：{}", e))?;
+            for suffix in ["state.json", "cleared.json"] {
+                let source = sidecar_path(&self.db_path, suffix);
+                if source.is_file() {
+                    let dest = sidecar_path(&target, suffix);
+                    fs::copy(source, dest)
+                        .map_err(|e| format!("复制数据库状态文件失败：{}", e))?;
+                }
+            }
+        }
+
+        let conf = self.conf.clone();
+        *self = Live::new(conf, target);
+        Ok(())
     }
 
     #[allow(dead_code)]
@@ -1160,6 +1228,60 @@ mod tests {
             project: project.to_string(),
             ..Default::default()
         }
+    }
+
+    fn test_dir(label: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "tokentally-{}-{}-{}",
+            label,
+            std::process::id(),
+            (timeutil::now() * 1e6) as u64
+        ));
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    fn row(fingerprint: &str) -> Record {
+        Record { fingerprint: fingerprint.into(), model: "test".into(), ..Default::default() }
+    }
+
+    #[test]
+    fn switching_database_copies_records_and_cutoff_without_removing_source() {
+        let dir = test_dir("db-copy");
+        let source = dir.join("source.jsonl");
+        let target = dir.join("nested").join("target.jsonl");
+        ensure_db(&source).unwrap();
+        append_records(&source, &[row("one"), row("two")]);
+        fs::write(cutoff_path(&source), r#"{"cutoff":123.0}"#).unwrap();
+
+        let mut live = Live::new(Config::default(), source.clone());
+        live.switch_database(target.clone()).unwrap();
+
+        assert_eq!(row_count(&source), 2);
+        assert_eq!(row_count(&target), 2);
+        assert_eq!(live.record_count(), 2);
+        assert_eq!(live.cutoff, 123.0);
+        assert!(cutoff_path(&target).is_file());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn switching_to_existing_database_merges_by_fingerprint() {
+        let dir = test_dir("db-merge");
+        let source = dir.join("source.jsonl");
+        let target = dir.join("target.jsonl");
+        ensure_db(&source).unwrap();
+        ensure_db(&target).unwrap();
+        append_records(&source, &[row("one"), row("two")]);
+        append_records(&target, &[row("one"), row("three")]);
+
+        let mut live = Live::new(Config::default(), source.clone());
+        live.switch_database(target.clone()).unwrap();
+
+        assert_eq!(row_count(&source), 2);
+        assert_eq!(row_count(&target), 3);
+        assert_eq!(live.record_count(), 3);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

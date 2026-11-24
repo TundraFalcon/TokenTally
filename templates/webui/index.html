@@ -366,7 +366,7 @@ body.cozy .days{padding:0 16px}
           <li><b>看板</b>：统计柱、实时请求与每日趋势；可按时间 / 平台 / 项目筛选，切换 Token / $ 单位。</li>
           <li><b>工作区</b>：添加工作地址文件夹后，记录优先归入该文件夹，未命中沿用项目名；点「打开工作区子页」看独立视图。</li>
           <li><b>精简窗</b>：320×470 常驻小窗，含统计图 / 实时统计两页；所有设置自动保存。</li>
-          <li><b>数据与存档</b>：本地库在 exe 同目录；下方可以设置存档目录、按片段导出、合并导入、清空记录。</li>
+          <li><b>数据与存档</b>：首次启动会扫描并提示本地库路径；默认在 exe 同目录，可在下方设置路径；还可设置存档目录、按片段导出、合并导入、清空记录。</li>
           <li><b>命令行</b>：<code>--compact</code> 小窗启动、<code>--check</code> 数据自检、<code>--selftest</code> 打包自检。</li>
         </ul>
       </div>
@@ -374,6 +374,15 @@ body.cozy .days{padding:0 16px}
 
     <details class="sect" id="dataBox" open>
       <summary>数据管理（存档 / 导出 / 导入 / 清空）</summary>
+      <div class="dblock">
+        <div class="dtitle">本地数据库位置</div>
+        <div class="dacts">
+          <input id="databasePath" type="text" placeholder="默认：exe 同级目录 tokentally.jsonl" spellcheck="false" style="flex:1;min-width:220px">
+          <button id="databaseSave" type="button">保存并切换</button>
+          <button id="databaseDefault" type="button">恢复默认</button>
+        </div>
+        <div class="dnote" id="databaseNote">输入完整 .jsonl 文件路径；切换时会合并记录并保留原文件。相对路径按 exe 同级目录解析；默认存于 exe 同级目录。</div>
+      </div>
       <div class="srow">
         <span>存档目录</span>
         <input id="archiveDir" type="text" placeholder="默认：exe 同目录 archives\\" spellcheck="false">
@@ -1015,6 +1024,9 @@ body.cozy .days{padding:0 16px}
     prefs.archive_dir=String(v||"");
     if($("archiveDir")&&document.activeElement!==$("archiveDir"))$("archiveDir").value=prefs.archive_dir;
   }
+  function applyDatabasePath(v){
+    if($("databasePath")&&document.activeElement!==$("databasePath"))$("databasePath").value=String(v||"");
+  }
   function dataQuery(){
     var rng=$("expRange").value,s=$("expStart").value,e=$("expEnd").value;
     if(rng==="custom"&&(!s||!e))return null;
@@ -1038,6 +1050,7 @@ body.cozy .days{padding:0 16px}
     fetch("/api/data/info").then(function(r){return r.json()}).then(function(d){
       if(!d||!d.ok)return;
       applyArchiveDir(d.archive_dir);
+      applyDatabasePath(d.db_path);
       $("archiveInfo").textContent="本地库："+d.db_name+" · 共 "+d.records+" 条 · 存档："+d.archive_dir+
         (d.cutoff?" · 此前已清空过旧记录":"");
       fillOptions($("expPlatform"),d.platforms||[],"全部平台");
@@ -1093,6 +1106,22 @@ body.cozy .days{padding:0 16px}
       body:JSON.stringify({archive_dir:prefs.archive_dir})}).catch(function(){});
     setTimeout(loadDataInfo,200);
   });
+  function saveDatabasePath(path){
+    var button=$("databaseSave");
+    button.disabled=true;dnote("databaseNote","正在切换数据库位置…");
+    fetch("/api/ui/database_path",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({path:path})}).then(function(r){return r.json()}).then(function(d){
+        if(!d.ok){dnote("databaseNote",d.error||"数据库位置切换失败","err");return}
+        applyDatabasePath(d.database_path);
+        dnote("databaseNote","数据库已切换："+d.database_path+"。原数据库文件保留。","ok");
+        loadDataInfo();load(true,true);
+      }).catch(function(e){dnote("databaseNote","数据库位置切换失败："+e,"err")})
+      .finally(function(){button.disabled=false});
+  }
+  $("databaseSave").addEventListener("click",function(){
+    saveDatabasePath($("databasePath").value.trim());
+  });
+  $("databaseDefault").addEventListener("click",function(){saveDatabasePath("")});
   $("clearOpen").addEventListener("click",function(){
     dnote("clearNote","正在准备确认…");
     fetch("/api/data/clear/prepare",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})

@@ -111,7 +111,7 @@ fn db_summary(path: &PathBuf) -> Value {
 
 fn cmd_dbinfo() -> i32 {
     let conf = config::load_config();
-    let db = config::db_path(&conf, None);
+    let db = selected_database_path(&conf);
     let s = db_summary(&db);
     let text = format!(
         "本地库：{}\n记录 {} 条 · 模型 {} · 项目 {}\n日期 {} ~ {}\nToken {} · 积分 {:.2}",
@@ -130,7 +130,7 @@ fn cmd_dbinfo() -> i32 {
 
 fn cmd_merge(source: &str) -> i32 {
     let conf = config::load_config();
-    let target = config::db_path(&conf, None);
+    let target = selected_database_path(&conf);
     let src = PathBuf::from(source);
     if !src.is_file() {
         notify("TokenTally 合并失败", &format!("源库不存在：{}", source));
@@ -166,6 +166,43 @@ fn cmd_merge(source: &str) -> i32 {
         ),
     );
     0
+}
+
+fn selected_database_path(conf: &config::Config) -> PathBuf {
+    let configured = ui_settings::load().database_path;
+    if configured.trim().is_empty() {
+        return config::db_path(conf, None);
+    }
+    let path = config::expand_home(&configured);
+    if path.is_absolute() {
+        path
+    } else {
+        config::exe_dir().join(path)
+    }
+}
+
+#[cfg(test)]
+mod database_path_tests {
+    use super::*;
+
+    #[test]
+    fn configured_database_path_preserves_absolute_path_and_anchors_relative_path() {
+        let conf = config::load_config();
+        let dir = config::exe_dir();
+        let abs = if cfg!(windows) {
+            r"C:\\TokenTallyData\\main.jsonl"
+        } else {
+            "/tmp/tokentally/main.jsonl"
+        };
+        let saved = ui_settings::save(&json!({"database_path": abs}));
+        assert!(saved.is_some());
+        assert_eq!(selected_database_path(&conf), PathBuf::from(abs));
+        let saved = ui_settings::save(&json!({"database_path": "nested/main.jsonl"}));
+        assert!(saved.is_some());
+        assert_eq!(selected_database_path(&conf), dir.join("nested/main.jsonl"));
+        let saved = ui_settings::save(&json!({"database_path": ""}));
+        assert!(saved.is_some());
+    }
 }
 
 fn cmd_selftest() -> i32 {
@@ -239,9 +276,25 @@ fn cmd_selftest() -> i32 {
 
 fn run_desktop(port: u16, compact_arg: bool) -> i32 {
     let conf = config::load_config();
-    let db = config::db_path(&conf, None);
+    let settings = ui_settings::load();
+    let db = selected_database_path(&conf);
+    if let Err(e) = store::ensure_db(&db) {
+        notify("TokenTally 数据库创建失败", &format!("无法在以下位置创建本地数据库：\n{}\n\n{}", db.display(), e));
+        return 1;
+    }
     let mut live = Live::new(conf, db);
-    live.scan();
+    let (first_added, _) = live.scan();
+    if !settings.database_notice_shown {
+        let _ = ui_settings::save(&json!({"database_notice_shown": true}));
+        notify(
+            "TokenTally 本地数据库",
+            &format!(
+                "已完成启动扫描，新增 {} 条记录。\n\n本地数据库路径：\n{}\n\n可在「设置 → 本地数据库」中更改存储位置。",
+                first_added,
+                live.db_path.display()
+            ),
+        );
+    }
     let shared = Arc::new(Shared::new(live));
     let event_loop = ui::new_event_loop();
     let proxy = event_loop.create_proxy();
@@ -282,7 +335,7 @@ fn run_desktop(port: u16, compact_arg: bool) -> i32 {
 
 fn run_web(port: u16) -> i32 {
     let conf = config::load_config();
-    let db = config::db_path(&conf, None);
+    let db = selected_database_path(&conf);
     let mut live = Live::new(conf, db);
     live.scan();
     let shared = Arc::new(Shared::new(live));

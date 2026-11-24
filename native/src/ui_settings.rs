@@ -13,6 +13,10 @@ pub struct Settings {
     pub workspaces: Vec<String>,
     /// 导出文件与清空前备份的默认目录；为空时落在 exe 同目录的 archives\。
     pub archive_dir: String,
+    /// 本地 JSONL 数据库完整路径；为空时使用 exe 同目录的配置文件名。
+    pub database_path: String,
+    /// 首次桌面启动提示数据库位置后置为 true。
+    pub database_notice_shown: bool,
 }
 
 impl Default for Settings {
@@ -24,6 +28,8 @@ impl Default for Settings {
             pos: None,
             workspaces: Vec::new(),
             archive_dir: String::new(),
+            database_path: String::new(),
+            database_notice_shown: false,
         }
     }
 }
@@ -69,6 +75,13 @@ pub fn sanitize(v: &Value) -> Settings {
         let a = a.trim().replace('/', "\\");
         s.archive_dir = a.trim_end_matches('\\').chars().take(260).collect();
     }
+    if let Some(path) = v.get("database_path").and_then(|x| x.as_str()) {
+        s.database_path = path.trim().chars().take(1024).collect();
+    }
+    s.database_notice_shown = v
+        .get("database_notice_shown")
+        .and_then(|x| x.as_bool())
+        .unwrap_or(false);
     if let Some(p) = v.get("pos").filter(|x| x.is_object()) {
         if let (Some(x), Some(y)) = (
             p.get("x").and_then(|v| v.as_i64()),
@@ -114,6 +127,12 @@ pub fn save(patch: &Value) -> Option<PathBuf> {
         let merged = json!({"archive_dir": patch.get("archive_dir").cloned().unwrap_or(Value::Null)});
         current.archive_dir = sanitize(&merged).archive_dir;
     }
+    if let Some(path) = patch.get("database_path").and_then(|x| x.as_str()) {
+        current.database_path = path.trim().chars().take(1024).collect();
+    }
+    if let Some(shown) = patch.get("database_notice_shown").and_then(|x| x.as_bool()) {
+        current.database_notice_shown = shown;
+    }
     let body = json!({
         "alpha": current.alpha,
         "density": current.density,
@@ -121,6 +140,8 @@ pub fn save(patch: &Value) -> Option<PathBuf> {
         "pos": current.pos.map(|(x, y)| json!({"x": x, "y": y})),
         "workspaces": current.workspaces,
         "archive_dir": current.archive_dir,
+        "database_path": current.database_path,
+        "database_notice_shown": current.database_notice_shown,
     });
     let text = serde_json::to_string_pretty(&body).unwrap_or_default();
     for path in candidates() {
@@ -142,5 +163,23 @@ pub fn to_json(s: &Settings) -> Value {
         "pos": s.pos.map(|(x, y)| json!({"x": x, "y": y})),
         "workspaces": s.workspaces,
         "archive_dir": s.archive_dir,
+        "database_path": s.database_path,
+        "database_notice_shown": s.database_notice_shown,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn database_settings_round_trip_through_sanitizer() {
+        let settings = sanitize(&json!({
+            "database_path": "D:/Usage/tokentally.jsonl",
+            "database_notice_shown": true,
+        }));
+        assert_eq!(settings.database_path, "D:/Usage/tokentally.jsonl");
+        assert!(settings.database_notice_shown);
+        assert_eq!(sanitize(&json!({})).database_path, "");
+    }
 }

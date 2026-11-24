@@ -322,6 +322,12 @@ Python 版功能已完整移植到 `native/`，同一套数据口径用 Rust 重
 - **合并导入**：`POST /api/data/import` 接受文件内容或服务端路径；按 `fingerprint` 与现有库、导入批次内部双重去重，坏行跳过并计数；追加写后 `reload()`，不覆盖既有记录。JSONL 与 JSON 数组都兼容，请求体上限 64 MB，界面另做 50 MB 提示。
 - **清空与防回灌**：`POST /api/data/clear/prepare` 发放 180 秒令牌并回报条数/备份目录；`POST /api/data/clear` 要求令牌 + 输入「清空」双确认。服务端先备份本地库，再写 `<db>.cleared.json` 的 `cutoff`（epoch 秒），清空库与内存记录并保留扫描游标。扫描器丢弃 `timestamp < cutoff` 的日志行，因此重启后旧日志不会重新入库；用户仍可主动导入旧备份恢复历史。
 
+### 5.3.5 每日柱形图与单文件体积（v0.8.1）
+
+- **固定窄条**：每日用量按统计日生成固定宽度列，宽屏 8px / 间隔 4px，窄屏 5px / 2px；日期标签用同一列数与间隔占位，不再用 `flex:1` 均分面板，也不再用 `space-between` 单独排版标签。
+- **图标与资源**：`tools/make_icon.py` 是图标唯一来源，生成七档 PNG 压缩 ICO 并同步写入 `native/assets/app.ico`；`windres` 把图标与版本信息写进 PE 资源。Rust 构建关闭 wry 的 `drag-drop` / `protocol` / `objc-exception` 默认特性，这些能力未被界面使用。
+- **版本单一来源**：Rust 运行时版本常量取 `CARGO_PKG_VERSION`，与 `src/version.py`、`Cargo.toml` 同步升版，避免窗口标题、自检输出与发行版本脱节。
+
 ### 5.4 时间范围口径
 
 | 选项 | 起点 | 说明 |

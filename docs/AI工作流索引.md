@@ -52,6 +52,7 @@
 | 更名后无法启动 | 核对真实目录、项目绑定与命令路径 | 项目指南；使用迁移 |
 | 冻结包找不到资源或数据丢失 | 核对 app_path / resource_path 与外置覆盖 | 打包规则 |
 | 文档指向 DevShield 或不存在工具 | 确认是否误读 archive，查当前总表 | 本索引、文档规则 |
+| 日期柱随窗口被拉宽 | 检查 `.daily/.days` 的 `--day-w`、`--day-gap` 与窄屏断点 | 设计 §5.3.5 |
 | 源码和 exe 版本不一致 | 分别查 src/version.py、exe 版本、自检与构建记录 | 打包规则 |
 
 ## 工具与单一来源
@@ -61,5 +62,7 @@
 Rust 原生内核（v0.6.0 起为交付主线）：根目录 `launch_latest.bat` 是「最新未打包版本」的统一启动入口——每次从当前工作树增量编译 `native/target/release` 后启动，参数原样透传，不读取 `dist\`。等价手动命令：`cargo build --release`（工作目录 `native/`，gnu 目标需 binutils 在 `$PATH`），产物 `native/target/release/tokentally.exe`，自检 `tokentally.exe --selftest`，数据校验 `tokentally.exe --check`；模块职责见设计 §4.3。
 
 设置内数据管理（v0.8.0）：`GET /api/data/info|preview|export`、`POST /api/data/import|clear/prepare|clear`；存档目录为 `settings.json` 的 `archive_dir`。改动导出/导入/清库逻辑时必读设计 §5.3.4、devlog §10，并回归隔离目录（exe 副本单独放置）测试，避免直接清空开发库。
+
+图标与体积（v0.8.1）：`python tools/make_icon.py` 生成七档 PNG 压缩 ICO，并同步写入 `native/assets/app.ico`；改图标或构建配置后要重跑 `cargo build --release`，核对 exe 版本、体积与 PE 资源。每日柱形图布局见设计 §5.3.5、devlog §11。
 
 规则 → 工程规范；路径与路由 → 本索引；版本 → src/version.py；设计 → design_doc；当前工作区状态 → Git 与项目指南；历史证据 → devlog 和 archive。长期日志尚未达到分卷门槛，暂保留单文件。

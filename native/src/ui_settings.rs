@@ -11,6 +11,8 @@ pub struct Settings {
     pub pos: Option<(i32, i32)>,
     /// 用户指定为「工作地址」的文件夹；记录按这些文件夹优先分类。
     pub workspaces: Vec<String>,
+    /// 导出文件与清空前备份的默认目录；为空时落在 exe 同目录的 archives\。
+    pub archive_dir: String,
 }
 
 impl Default for Settings {
@@ -21,6 +23,7 @@ impl Default for Settings {
             compact: false,
             pos: None,
             workspaces: Vec::new(),
+            archive_dir: String::new(),
         }
     }
 }
@@ -61,6 +64,10 @@ pub fn sanitize(v: &Value) -> Settings {
                 break;
             }
         }
+    }
+    if let Some(a) = v.get("archive_dir").and_then(|x| x.as_str()) {
+        let a = a.trim().replace('/', "\\");
+        s.archive_dir = a.trim_end_matches('\\').chars().take(260).collect();
     }
     if let Some(p) = v.get("pos").filter(|x| x.is_object()) {
         if let (Some(x), Some(y)) = (
@@ -103,12 +110,17 @@ pub fn save(patch: &Value) -> Option<PathBuf> {
         let merged = json!({"workspaces": arr});
         current.workspaces = sanitize(&merged).workspaces;
     }
+    if patch.get("archive_dir").is_some() {
+        let merged = json!({"archive_dir": patch.get("archive_dir").cloned().unwrap_or(Value::Null)});
+        current.archive_dir = sanitize(&merged).archive_dir;
+    }
     let body = json!({
         "alpha": current.alpha,
         "density": current.density,
         "compact": current.compact,
         "pos": current.pos.map(|(x, y)| json!({"x": x, "y": y})),
         "workspaces": current.workspaces,
+        "archive_dir": current.archive_dir,
     });
     let text = serde_json::to_string_pretty(&body).unwrap_or_default();
     for path in candidates() {
@@ -129,5 +141,6 @@ pub fn to_json(s: &Settings) -> Value {
         "compact": s.compact,
         "pos": s.pos.map(|(x, y)| json!({"x": x, "y": y})),
         "workspaces": s.workspaces,
+        "archive_dir": s.archive_dir,
     })
 }

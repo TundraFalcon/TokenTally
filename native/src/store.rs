@@ -147,6 +147,24 @@ fn save_state(db: &Path, rows: usize, files: &HashMap<String, (u64, i64, u64, u6
     let _ = std::fs::write(state_path(db), body.to_string());
 }
 
+/// 清空标记：记录清空时刻，扫描器据此丢弃更早的日志行，避免「清空后又被扫回来」。
+fn cutoff_path(db: &Path) -> PathBuf {
+    let mut name = db.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    name.push_str(".cleared.json");
+    db.with_file_name(name)
+}
+
+pub fn load_cutoff(db: &Path) -> f64 {
+    let Ok(text) = fs::read_to_string(cutoff_path(db)) else { return 0.0 };
+    let Ok(v) = serde_json::from_str::<Value>(&text) else { return 0.0 };
+    v.get("cutoff").and_then(|x| x.as_f64()).unwrap_or(0.0)
+}
+
+fn save_cutoff(db: &Path, cutoff: f64) {
+    let body = json!({"cutoff": cutoff, "at": timeutil::date_of(cutoff)});
+    let _ = fs::write(cutoff_path(db), body.to_string());
+}
+
 pub fn row_count(path: &Path) -> usize {
     load_db(path).len()
 }
@@ -177,6 +195,8 @@ pub struct Live {
     pub last_added: i64,
     pub last_removed: i64,
     pub last_error: Option<String>,
+    /// 清空数据的时间界线：早于此刻的日志记录不再被扫描器重新入库。
+    pub cutoff: f64,
 }
 
 pub struct Query {
@@ -222,6 +242,7 @@ impl Live {
             Some((saved_rows, files)) if saved_rows == records.len() => files,
             _ => HashMap::new(),
         };
+        let cutoff = load_cutoff(&db_path);
         Live {
             conf,
             db_path,
@@ -239,6 +260,7 @@ impl Live {
             last_added: 0,
             last_removed: 0,
             last_error: None,
+            cutoff,
         }
     }
 
@@ -436,6 +458,10 @@ impl Live {
                 cursor.carry = new_carry;
                 let known = self.by_file.entry(path.clone()).or_default();
                 for rec in parsed {
+                    // 清空之后，旧日志行即使再次出现也不得重新入库
+                    if self.cutoff > 0.0 && rec.timestamp < self.cutoff {
+                        continue;
+                    }
                     if self.records.contains_key(&rec.fingerprint) {
                         self.duplicates += 1;
                         continue;
@@ -483,6 +509,33 @@ impl Live {
         }
         self.revision += 1;
         self.records.len()
+    }
+
+    /// 清空本地库并写入时间界线；保留扫描游标，避免重启后把旧日志重新扫回来。
+    /// 调用方负责先做备份。
+    pub fn clear_all(&mut self, cutoff: f64) -> usize {
+        let cleared = self.records.len();
+        let _ = fs::write(&self.db_path, format!("{}\n", META_LINE));
+        save_cutoff(&self.db_path, cutoff);
+        self.records.clear();
+        self.by_file.clear();
+        self.cutoff = cutoff;
+        self.duplicates = 0;
+        self.last_added = 0;
+        self.last_removed = 0;
+        self.last_scan = timeutil::now();
+        self.revision += 1;
+        let mut state_map: HashMap<String, (u64, i64, u64, u64)> = HashMap::new();
+        for (path, cur) in &self.cursors {
+            if let Ok(meta) = fs::metadata(path) {
+                state_map.insert(
+                    path.clone(),
+                    (cur.offset, cur.lines, meta.len(), mtime_secs(path)),
+                );
+            }
+        }
+        save_state(&self.db_path, 0, &state_map);
+        cleared
     }
 
     pub fn records(&self) -> Vec<&Record> {

@@ -240,6 +240,42 @@ body.workspace #workspaceWin{display:block}
 .srow output{font-variant-numeric:tabular-nums;color:var(--dim);min-width:38px;text-align:right}
 .snote{color:var(--dim);font-size:11px;line-height:1.4}
 @media(max-width:760px){.srow{grid-template-columns:1fr;gap:5px}}
+/* ---- 设置里的使用说明与数据管理 ---- */
+.sect{border-top:1px solid var(--line);margin-top:11px;padding-top:9px}
+.sect>summary{cursor:pointer;font-weight:600;font-size:12px;list-style:none;user-select:none}
+.sect>summary::-webkit-details-marker{display:none}
+.sect>summary:before{content:"▸";display:inline-block;width:13px;color:var(--dim)}
+.sect[open]>summary:before{content:"▾"}
+.readme{margin-top:7px;color:var(--dim);font-size:11.5px;line-height:1.6}
+.readme b{color:var(--fg);font-weight:600}
+.readme ul{margin:5px 0 0;padding-left:17px}
+.readme li{margin:2px 0}
+.dblock{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:8px;background:var(--bg)}
+.dtitle{font-weight:600;font-size:12px;margin-bottom:6px}
+.dgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px;align-items:center}
+.dgrid input,.dgrid select{width:100%;min-width:0;padding:5px 7px;border:1px solid var(--line);
+  border-radius:6px;background:var(--panel);color:var(--fg);font-size:11.5px}
+.dacts{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:7px}
+.dnote{color:var(--dim);font-size:11px;margin-top:6px;line-height:1.5;word-break:break-all}
+.dnote.err{color:var(--err)}
+.dnote.ok{color:var(--ok)}
+.dblock.danger{border-color:color-mix(in srgb,var(--err) 45%,var(--line))}
+.dblock.danger button{background:var(--err);color:#fff;border-color:var(--err)}
+.mask{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;
+  justify-content:center;z-index:99;padding:16px}
+.mask[hidden]{display:none}
+.dlg{width:min(440px,100%);background:var(--panel);border:1px solid var(--err);
+  border-radius:11px;padding:16px 18px;box-shadow:0 18px 50px rgba(0,0,0,.35)}
+.dlg h3{margin:0 0 8px;font-size:15px;color:var(--err)}
+.dlg p{font-size:12px;line-height:1.6;margin:6px 0 10px}
+.dlg label{display:block;font-size:12px;margin:10px 0 4px}
+.dlg input{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:7px;
+  background:var(--bg);color:var(--fg)}
+.dlgbtns{display:flex;justify-content:flex-end;gap:8px;margin-top:13px}
+.dlgbtns button{min-width:84px}
+.dlgbtns .go{background:var(--err);color:#fff;border-color:var(--err)}
+.dlgbtns button:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:760px){.dgrid{grid-template-columns:1fr 1fr}}
 /* ---- 界面密度：「舒适」还原较大行距；默认紧凑 ---- */
 body.cozy{font-size:14px;line-height:1.5}
 body.cozy .wrap{padding:22px 20px 64px}
@@ -316,6 +352,68 @@ body.cozy .days{padding:0 16px}
       <button id="workspaceOpen" class="primary wsopen" type="button">打开工作区子页</button>
     </div>
     <div class="hint" id="settingsNote">设置自动保存。半透明度对桌面窗口版（exe）整窗生效；网页版仅影响浮窗卡片。</div>
+
+    <details class="sect" id="readmeBox">
+      <summary>使用说明（README）</summary>
+      <div class="readme">
+        <b>它做什么</b>：只读扫描本机 Codex / WorkBuddy 日志，把每次请求的 Token、积分与美元估算汇总到本地库；不登录、不上传、不改原始日志。
+        <ul>
+          <li><b>看板</b>：统计柱、实时请求与每日趋势；可按时间 / 平台 / 项目筛选，切换 Token / $ 单位。</li>
+          <li><b>工作区</b>：添加工作地址文件夹后，记录优先归入该文件夹，未命中沿用项目名；点「打开工作区子页」看独立视图。</li>
+          <li><b>精简窗</b>：320×470 常驻小窗，含统计图 / 实时统计两页；所有设置自动保存。</li>
+          <li><b>数据与存档</b>：本地库在 exe 同目录；下方可以设置存档目录、按片段导出、合并导入、清空记录。</li>
+          <li><b>命令行</b>：<code>--compact</code> 小窗启动、<code>--check</code> 数据自检、<code>--selftest</code> 打包自检。</li>
+        </ul>
+      </div>
+    </details>
+
+    <details class="sect" id="dataBox" open>
+      <summary>数据管理（存档 / 导出 / 导入 / 清空）</summary>
+      <div class="srow">
+        <span>存档目录</span>
+        <input id="archiveDir" type="text" placeholder="默认：exe 同目录 archives\\" spellcheck="false">
+        <button id="archiveSave" type="button">保存</button>
+      </div>
+      <div class="hint" id="archiveInfo">读取中…</div>
+
+      <div class="dblock">
+        <div class="dtitle">导出数据（可只导出一段）</div>
+        <div class="dgrid">
+          <select id="expRange" aria-label="导出时间范围">
+            <option value="all">全部时间</option><option value="today">今天</option>
+            <option value="week">本周</option><option value="month">本月</option>
+            <option value="last7">近 7 天</option><option value="last30">近 30 天</option>
+            <option value="custom">自定义起止</option>
+          </select>
+          <input id="expStart" type="date" aria-label="开始日期" hidden>
+          <input id="expEnd" type="date" aria-label="结束日期" hidden>
+          <select id="expPlatform" aria-label="导出平台"><option value="all">全部平台</option></select>
+          <select id="expProject" aria-label="导出项目"><option value="all">全部项目</option></select>
+          <input id="expModel" type="text" placeholder="模型名包含…" spellcheck="false">
+        </div>
+        <div class="dacts">
+          <button id="expPreview" type="button">预览条数</button>
+          <button id="expRun" type="button" class="primary">导出到存档目录</button>
+        </div>
+        <div class="dnote" id="expNote">导出为 JSONL，与本地库同格式，可直接再次导入。</div>
+      </div>
+
+      <div class="dblock">
+        <div class="dtitle">导入数据（合并，不覆盖）</div>
+        <div class="dacts">
+          <input id="impFile" type="file" accept=".jsonl,.json,text/plain" style="flex:1;min-width:160px">
+          <button id="impRun" type="button">合并导入</button>
+        </div>
+        <div class="dnote" id="impNote">按指纹去重：已有记录自动跳过，新记录追加到本地库。支持导出文件与其他电脑的库。</div>
+      </div>
+
+      <div class="dblock danger">
+        <div class="dtitle">危险操作：清空记录</div>
+        <div class="dnote">会先备份到存档目录，再清空本地库；清空后只有新请求会重新计入。此操作需二次确认，界面内不可撤销。</div>
+        <div class="dacts"><button id="clearOpen" type="button">清空全部记录…</button></div>
+        <div class="dnote" id="clearNote"></div>
+      </div>
+    </details>
   </div>
 
   <div class="tiles">
@@ -395,6 +493,19 @@ body.cozy .days{padding:0 16px}
   <div id="workspaceList"></div>
   <div class="hint" id="workspaceNote">按设置里的工作地址文件夹优先归类；未命中的沿用日志推导出的项目名。统计随主面板每 2 秒刷新。</div>
 </div>
+
+<div id="clearMask" class="mask" hidden>
+  <div class="dlg" role="alertdialog" aria-modal="true" aria-labelledby="clearTitle">
+    <h3 id="clearTitle">⚠️ 二次确认：清空全部记录</h3>
+    <p id="clearWarn">正在读取记录数量…</p>
+    <label for="clearPhrase">请输入「清空」以确认（不可撤销）</label>
+    <input id="clearPhrase" type="text" autocomplete="off" spellcheck="false" placeholder="清空">
+    <div class="dlgbtns">
+      <button id="clearCancel" type="button">取消</button>
+      <button id="clearGo" type="button" class="go" disabled>确认清空</button>
+    </div>
+  </div>
+</div>
 <script>
 (function(){
   "use strict";
@@ -412,7 +523,7 @@ body.cozy .days{padding:0 16px}
   if(state.workspace)document.body.classList.add("workspace");
   // pywebview 桥接只在桌面窗口版存在；网页版全部降级为卡片浮窗。
   var api=(window.pywebview&&window.pywebview.api)||null;
-  var prefs={alpha:.88,density:"compact",workspaces:[]};
+  var prefs={alpha:.88,density:"compact",workspaces:[],archive_dir:""};
   function apiReady(){
     var a=window.pywebview&&window.pywebview.api;
     // 早期注入的 api 可能还没挂上方法，等到有 load_settings 才算真正就绪
@@ -885,13 +996,144 @@ body.cozy .days{padding:0 16px}
   });
   $("workspaceClose").addEventListener("click",function(){window.close()});
   $("workspaceRefresh").addEventListener("click",function(){loadWorkspace(true)});
+
+  // ---- 设置里的 README 与数据管理：存档目录 / 片段导出 / 合并导入 / 二次确认清库 ----
+  function dnote(id,text,kind){
+    var el=$(id);if(!el)return;
+    el.textContent=text;el.className="dnote"+(kind?" "+kind:"");
+  }
+  function applyArchiveDir(v){
+    prefs.archive_dir=String(v||"");
+    if($("archiveDir")&&document.activeElement!==$("archiveDir"))$("archiveDir").value=prefs.archive_dir;
+  }
+  function dataQuery(){
+    var rng=$("expRange").value,s=$("expStart").value,e=$("expEnd").value;
+    if(rng==="custom"&&(!s||!e))return null;
+    return "range="+encodeURIComponent(rng)+"&start="+encodeURIComponent(s||"")+
+      "&end="+encodeURIComponent(e||"")+"&platform="+encodeURIComponent($("expPlatform").value||"all")+
+      "&project="+encodeURIComponent($("expProject").value||"all")+
+      "&model="+encodeURIComponent($("expModel").value.trim());
+  }
+  function syncDateInputs(){
+    var custom=$("expRange").value==="custom";
+    $("expStart").hidden=!custom;$("expEnd").hidden=!custom;
+  }
+  function fillOptions(el,items,label){
+    var v=el.value||"all";
+    el.innerHTML='<option value="all">'+label+'</option>'+items.map(function(x){
+      return '<option value="'+esc(x)+'">'+esc(x)+'</option>'}).join("");
+    el.value=(v==="all"||items.indexOf(v)>=0)?v:"all";
+  }
+  var clearToken="";
+  function loadDataInfo(){
+    fetch("/api/data/info").then(function(r){return r.json()}).then(function(d){
+      if(!d||!d.ok)return;
+      applyArchiveDir(d.archive_dir);
+      $("archiveInfo").textContent="本地库："+d.db_name+" · 共 "+d.records+" 条 · 存档："+d.archive_dir+
+        (d.cutoff?" · 此前已清空过旧记录":"");
+      fillOptions($("expPlatform"),d.platforms||[],"全部平台");
+      fillOptions($("expProject"),d.projects||[],"全部项目");
+    }).catch(function(){
+      $("archiveInfo").textContent="数据接口暂不可用，请用桌面 exe 打开";
+    });
+  }
+  $("expRange").addEventListener("change",syncDateInputs);
+  $("expPreview").addEventListener("click",function(){
+    var qs=dataQuery();
+    if(!qs){dnote("expNote","自定义范围需要选择开始与结束日期","err");return}
+    dnote("expNote","统计中…");
+    fetch("/api/data/preview?"+qs).then(function(r){return r.json()}).then(function(d){
+      if(!d.ok){dnote("expNote",d.error||"预览失败","err");return}
+      dnote("expNote","选中 "+d.records+" 条 · "+fmt(d.tokens)+" Token"+
+        (d.first_date?" · "+d.first_date+" ~ "+d.last_date:""),"ok");
+    }).catch(function(e){dnote("expNote","预览失败："+e,"err")});
+  });
+  $("expRun").addEventListener("click",function(){
+    var qs=dataQuery();
+    if(!qs){dnote("expNote","自定义范围需要选择开始与结束日期","err");return}
+    dnote("expNote","正在导出…");
+    fetch("/api/data/export?"+qs).then(function(r){return r.json()}).then(function(d){
+      if(!d.ok){dnote("expNote",d.error||"导出失败","err");return}
+      dnote("expNote","已导出 "+d.records+" 条 · "+fmt(d.tokens)+" Token → "+d.path,"ok");
+    }).catch(function(e){dnote("expNote","导出失败："+e,"err")});
+  });
+  $("impRun").addEventListener("click",function(){
+    var f=$("impFile").files&&$("impFile").files[0];
+    if(!f){dnote("impNote","请先选择一个导出文件（.jsonl）","err");return}
+    if(f.size>50*1024*1024){dnote("impNote","文件超过 50MB，请按时间段分段导出后再导入","err");return}
+    dnote("impNote","正在读取 "+f.name+" …");
+    var reader=new FileReader();
+    reader.onload=function(){
+      dnote("impNote","正在合并导入…");
+      fetch("/api/data/import",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({content:String(reader.result||"")})})
+        .then(function(r){return r.json()}).then(function(d){
+          if(!d.ok){dnote("impNote",d.error||"导入失败","err");return}
+          dnote("impNote","完成：新增 "+d.added+" 条 · 重复跳过 "+d.duplicates+" 条 · 无效行 "+d.invalid+
+            "；当前共 "+d.records+" 条","ok");
+          loadDataInfo();load(false,true);
+        }).catch(function(e){dnote("impNote","导入失败："+e,"err")});
+    };
+    reader.onerror=function(){dnote("impNote","读取文件失败","err")};
+    reader.readAsText(f);
+  });
+  $("archiveSave").addEventListener("click",function(){
+    applyArchiveDir($("archiveDir").value.trim().replace(/\//g,"\\"));
+    savePrefs();
+    fetch("/api/ui/save_settings",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({archive_dir:prefs.archive_dir})}).catch(function(){});
+    setTimeout(loadDataInfo,200);
+  });
+  $("clearOpen").addEventListener("click",function(){
+    dnote("clearNote","正在准备确认…");
+    fetch("/api/data/clear/prepare",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})
+      .then(function(r){return r.json()}).then(function(d){
+        if(!d.ok){dnote("clearNote",d.error||"无法开始清空","err");return}
+        clearToken=d.token||"";
+        $("clearWarn").textContent="当前本地库共 "+d.records+" 条记录。"+d.warning+
+          " 备份目录："+d.archive_dir+"。确认在 "+d.expires_in+" 秒内有效。";
+        $("clearPhrase").value="";$("clearGo").disabled=true;
+        $("clearMask").hidden=false;dnote("clearNote","");
+        $("clearPhrase").focus();
+      }).catch(function(e){dnote("clearNote","无法开始清空："+e,"err")});
+  });
+  $("clearPhrase").addEventListener("input",function(){
+    $("clearGo").disabled=this.value.trim()!=="清空";
+  });
+  $("clearCancel").addEventListener("click",function(){
+    $("clearMask").hidden=true;clearToken="";dnote("clearNote","");
+  });
+  $("clearGo").addEventListener("click",function(){
+    if(!clearToken)return;
+    this.disabled=true;
+    fetch("/api/data/clear",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({token:clearToken,phrase:"清空"})})
+      .then(function(r){return r.json()}).then(function(d){
+        if(!d.ok){
+          dnote("clearNote",d.error||"清空失败","err");
+          $("clearGo").disabled=$("clearPhrase").value.trim()!=="清空";
+          return;
+        }
+        $("clearMask").hidden=true;clearToken="";
+        dnote("clearNote","已清空 "+d.cleared+" 条记录"+(d.backup?"，备份："+d.backup:"（备份失败）"),"ok");
+        loadDataInfo();load(true,true);
+        if(state.workspace)loadWorkspace(true);
+      }).catch(function(e){
+        dnote("clearNote","清空失败："+e,"err");
+        $("clearGo").disabled=$("clearPhrase").value.trim()!=="清空";
+      });
+  });
+  syncDateInputs();loadDataInfo();
+
   function savePrefs(){
     // 桥接读盘完成前禁止回写：否则启动时的 setCompact 会用空偏好覆盖 settings.json
     if(!state.ready)return;
     var data={alpha:prefs.alpha,density:prefs.density,compact:!!(api&&state.compact),
-      workspaces:prefs.workspaces.slice()};
+      workspaces:prefs.workspaces.slice(),archive_dir:prefs.archive_dir};
     try{localStorage.setItem("tt_prefs",JSON.stringify(data))}catch(e){}
     if(api&&api.save_settings)api.save_settings(data);
+    else fetch("/api/ui/save_settings",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify(data)}).catch(function(){});
   }
   function loadLocalPrefs(){
     var raw=null;
@@ -899,6 +1141,7 @@ body.cozy .days{padding:0 16px}
     applyAlpha(raw&&raw.alpha!=null?raw.alpha:.88,false);
     applyDensity(raw&&raw.density?raw.density:"compact");
     applyWorkspaces(raw&&Array.isArray(raw.workspaces)?raw.workspaces:[]);
+    applyArchiveDir(raw&&raw.archive_dir!=null?raw.archive_dir:"");
   }
   $("compactOpen").addEventListener("click",function(){setCompact(true)});
   $("compactBack").addEventListener("click",function(){setCompact(false)});
@@ -934,7 +1177,9 @@ body.cozy .days{padding:0 16px}
       if(s.alpha!=null)applyAlpha(s.alpha,true);
       if(s.density)applyDensity(s.density);
       if(Array.isArray(s.workspaces))applyWorkspaces(s.workspaces);
+      if(s.archive_dir!=null)applyArchiveDir(s.archive_dir);
       if(state.compact)setCompact(true);
+      loadDataInfo();
       state.ready=true;
     }).catch(function(){state.ready=true;});
   });

@@ -4,7 +4,7 @@
 设计：蓝色圆角方底 + 三条左对齐递降的白色横条，呼应面板横向柱状图。
 先在 4 倍超采样画布上逐子像素判定覆盖率（天然抗锯齿），再编码为
 16/24/32/48/64/128/256 七档 ICO（PNG 压缩条目，兼容 Vista+ 与资源管理器），
-并输出 256px PNG 供预览。
+同步写入 native/assets/app.ico，并输出 256px PNG 供预览。
 
 用法：
     python tools/make_icon.py
@@ -97,20 +97,6 @@ def encode_png(size, rgba):
             _chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + _chunk(b"IEND", b""))
 
 
-def encode_dib(size, rgba):
-    """传统 32bpp BMP/DIB 条目（自下而上 BGRA + 全 0 的 AND 掩码），兼容性最好。"""
-    header = struct.pack("<IiiHHIIiiII", 40, size, size * 2, 1, 32, 0,
-                         size * size * 4, 0, 0, 0, 0)
-    pixels = bytearray()
-    stride = size * 4
-    for y in range(size - 1, -1, -1):
-        row = rgba[y * stride:(y + 1) * stride]
-        for x in range(0, stride, 4):
-            pixels += bytes((row[x + 2], row[x + 1], row[x], row[x + 3]))
-    mask_row = ((size + 31) // 32) * 4
-    return header + bytes(pixels) + bytes(mask_row * size)
-
-
 def encode_ico(images):
     header = struct.pack("<HHH", 0, 1, len(images))
     offset = 6 + 16 * len(images)
@@ -130,16 +116,23 @@ def main():
     preview = None
     for size in SIZES:
         rgba = render(size)
-        images.append((size, encode_dib(size, rgba)))
+        images.append((size, encode_png(size, rgba)))
         if size == 256:
             preview = encode_png(size, rgba)
     ico = os.path.join(OUT_DIR, "TokenTally.ico")
+    native_ico = os.path.join(ROOT, "native", "assets", "app.ico")
+    blob = encode_ico(images)
     with open(ico, "wb") as fh:
-        fh.write(encode_ico(images))
+        fh.write(blob)
+    if os.path.isdir(os.path.dirname(native_ico)):
+        with open(native_ico, "wb") as fh:
+            fh.write(blob)
     png_path = os.path.join(OUT_DIR, "TokenTally-256.png")
     with open(png_path, "wb") as fh:
         fh.write(preview)
-    print("ICO：%s（%d 档：%s）" % (ico, len(SIZES), "/".join(map(str, SIZES))))
+    print("ICO：%s（%d 档：%s，%d 字节）" %
+          (ico, len(SIZES), "/".join(map(str, SIZES)), len(blob)))
+    print("Native ICO：%s" % native_ico)
     print("PNG：%s" % png_path)
 
 

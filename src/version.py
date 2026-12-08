@@ -1,8 +1,14 @@
 # -*- coding: utf-8 -*-
 """TokenTally 版本号唯一来源。"""
-__version__ = "0.9.0"
+__version__ = "1.2.0"
 
 VERSION_HISTORY = [
+    ("1.2.0", "2026-12-09", "用量热力图改为固定展示最近一整年（365/366 天）并按窗口宽度铺满整行，标题改为「用量热力图」、移除口径切换与说明行；悬停提示改事件委托 + rAF 并缓存尺寸，数据未变时不再重建格子；窗口去除系统边框与最小化按钮，顶栏自绘拖动区、右上角提供关闭按钮，四边四角仍可拉伸；精简窗初始不透明度提升到 95%；页面不可见时轮询间隔放宽到 15 秒"),
+    ("1.1.1", "2026-12-08", "移除 Python 侧窗口与 PyInstaller 封装实现（desktop.py、ui_settings.py、build_exe.py），桌面与发行统一由 Rust 版承担；Python 入口无参时改为浏览器面板，命令行输出不再弹系统消息框"),
+    ("1.1.0", "2026-12-08", "新增最近 12 个自然月的 Token 活动热力图：7 行周一起、同色系五档渐变、悬停看当日明细；支持每天 / 每周 / 每月 / 最近一年四种口径，并与上方日 / 周 / 月范围联动"),
+    ("1.0.0", "2026-12-08", "首个正式版：Codex / WorkBuddy / Claude Code / Gemini CLI / Qwen Code / Cline / Aider 七个平台；数据源按「实测 / 测试 / 预留」标注档位；配置支持多根目录与 ${APPDATA}；补齐 Claude / Gemini / Qwen / Kimi / DeepSeek 价目"),
+    ("0.11.0", "2026-12-08", "新增 Qwen Code（ChatRecord usageMetadata 与早期 Gemini 同构两种落盘）、Cline（ui_messages.json 的 api_req_started 用量）与 Aider（analytics.jsonl 的 message_send 事件）三个 agent 开发平台适配器；配置支持多根目录与 ${APPDATA} 占位"),
+    ("0.10.0", "2026-12-08", "新增 Claude Code 与 Gemini CLI 适配器（按公开日志格式实现，本机无日志，标未实测）：Claude 读 ~/.claude/projects/**/*.jsonl 的 assistant usage，Gemini 读 ~/.gemini/tmp/**/chats/session-*.json(1) 的 messages/tokens；补齐 Claude、Gemini 与其余 DeepSeek 模型价目"),
     ("0.9.0", "2026-11-24", "首次桌面启动自动扫描并提示本地数据库路径；支持在设置中切换或恢复默认路径，切换时合并并保留原库；新增仅含单个 exe 的精简发行脚本"),
     ("0.8.2", "2026-11-24", "日期柱形图与日期标签整体水平居中，保留固定窄条和列对齐"),
     ("0.8.1", "2026-11-24", "日期柱状图改为固定窄条并按日期列对齐，不再随面板拉宽；单文件体积从 1.45 MB 降至 1.10 MB（图标改 PNG 压缩、裁剪未用 WebView 特性）"),

@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $manifest = Join-Path $repo 'native\Cargo.toml'
@@ -14,15 +14,33 @@ if ((Test-Path -LiteralPath $releaseDir) -or (Test-Path -LiteralPath $zipPath)) 
 }
 
 $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:LOCALAPPDATA\Temp\binutils\mingw64\bin;$env:PATH"
-Push-Location (Join-Path $repo 'native')
-try {
-    & cargo build --release --offline --locked
-    if ($LASTEXITCODE -ne 0) { throw "Cargo release build failed ($LASTEXITCODE)" }
-} finally {
-    Pop-Location
+# 注意：本机 Rust sysroot 位于含中文的路径下，mingw ld 解析不了宽字符路径，
+# 需要先用 8.3 短路径构建（launch_latest.bat 已处理），再置
+# TOKENTALLY_SKIP_BUILD=1 让本脚本只做打包与自检。
+$builtExe = Join-Path $repo 'native\target\release\tokentally.exe'
+# 中文路径的 sysroot 会让 mingw ld 找不到 rlib 与系统库；若调用方已用
+# RUSTFLAGS=--sysroot=<8.3 短路径> 构建过，可置 TOKENTALLY_SKIP_BUILD=1 直接打包。
+if ($env:TOKENTALLY_SKIP_BUILD -eq '1' -and (Test-Path -LiteralPath $builtExe -PathType Leaf)) {
+    Write-Output 'Skipping cargo build (TOKENTALLY_SKIP_BUILD=1); packaging existing release exe.'
+} else {
+    Push-Location (Join-Path $repo 'native')
+    try {
+        # 用 cmd 包一层：PowerShell 5.1 会把 cargo 写到 stderr 的进度行当异常，
+        # 在 $ErrorActionPreference='Stop' 下第一条 "Compiling ..." 就会中断构建。
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        $cargoOut = & cmd /c 'cargo build --release --offline --locked 2>&1'
+        $buildRc = $LASTEXITCODE
+        $ErrorActionPreference = $prevEap
+        if ($buildRc -ne 0) {
+            $cargoOut | Select-Object -Last 20 | ForEach-Object { Write-Host $_ }
+            throw "Cargo release build failed ($buildRc)"
+        }
+    } finally {
+        Pop-Location
+    }
 }
 
-$builtExe = Join-Path $repo 'native\target\release\tokentally.exe'
 if (-not (Test-Path -LiteralPath $builtExe -PathType Leaf)) { throw "Missing release exe: $builtExe" }
 $versionOutput = (& $builtExe --version 2>&1 | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or $versionOutput -ne "TokenTally v$version") {

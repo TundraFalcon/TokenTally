@@ -1,6 +1,6 @@
 [package]
 name = "tokentally"
-version = "0.9.0"
+version = "1.2.0"
 edition = "2021"
 description = "TokenTally - local AI token usage ledger"
 
@@ -9,6 +9,12 @@ serde_json = "1"
 sha1_smol = "1"
 wry = { version = "0.47", default-features = false, features = ["os-webview"] }
 tao = "0.30"
+# 只读解压不需要帧校验，关掉 hash 省掉 twox-hash 依赖
+ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
+
+# 构建期把内嵌资源压缩成 zstd，运行时用同一个解码器展开，省 .rdata 体积
+[build-dependencies]
+ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
 
 [profile.release]
 opt-level = "z"

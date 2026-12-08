@@ -61,14 +61,19 @@ pub fn discover(conf: &Config) -> BTreeMap<String, Vec<String>> {
         if !spec.enabled {
             continue;
         }
-        let root = expand_home(&spec.root);
         let mut files = Vec::new();
-        walk(&root, &spec.pattern, &mut files, 0);
+        // 一个平台可以登记多个根目录（用 `;` 分隔），典型场景是 VS Code / Cursor /
+        // Insiders 各自的 globalStorage 是并列目录，不属于同一个父目录。
+        for root in spec.root.split(';').filter(|s| !s.trim().is_empty()) {
+            let dir = expand_home(root);
+            walk(&dir, &spec.pattern, &mut files, 0);
+        }
         if files.is_empty() {
             continue;
         }
         let mut list: Vec<String> = files.iter().map(|p| abspath(p)).collect();
         list.sort();
+        list.dedup();
         result.insert(name.clone(), list);
     }
     result
@@ -76,9 +81,11 @@ pub fn discover(conf: &Config) -> BTreeMap<String, Vec<String>> {
 
 #[allow(dead_code)]
 pub fn files_for(spec: &PlatformSpec) -> Vec<String> {
-    let root = expand_home(&spec.root);
     let mut files = Vec::new();
-    walk(&root, &spec.pattern, &mut files, 0);
+    for root in spec.root.split(';').filter(|s| !s.trim().is_empty()) {
+        let dir = expand_home(root);
+        walk(&dir, &spec.pattern, &mut files, 0);
+    }
     files.iter().map(|p| abspath(p)).collect()
 }
 
@@ -200,6 +207,27 @@ mod tests {
         assert!(wildcard_match("rollout-*.jsonl", "rollout-2026-11-22.jsonl"));
         assert!(!wildcard_match("rollout-*.jsonl", "other.jsonl"));
         assert!(wildcard_match("*.jsonl", "a.b.jsonl"));
+    }
+
+    /// 一个平台可登记多个根目录（`;` 分隔），典型场景是 VS Code / Insiders / Cursor
+    /// 各自的 globalStorage 互不相邻。
+    #[test]
+    fn multi_root_platform_collects_all() {
+        let base = std::env::temp_dir().join(format!("tt-roots-{}", std::process::id()));
+        let a = base.join("a").join("tasks").join("t1");
+        let b = base.join("b").join("tasks").join("t2");
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(a.join("ui_messages.json"), "[]").unwrap();
+        std::fs::write(b.join("ui_messages.json"), "[]").unwrap();
+        let spec = PlatformSpec {
+            root: format!("{};{}", base.join("a").to_string_lossy(), base.join("b").to_string_lossy()),
+            pattern: "ui_messages.json".into(),
+            enabled: true,
+        };
+        let files = files_for(&spec);
+        assert_eq!(files.len(), 2, "两个根目录各命中一个任务");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

@@ -22,7 +22,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            alpha: 0.88,
+            alpha: 0.95,
             density: "compact".into(),
             compact: false,
             pos: None,

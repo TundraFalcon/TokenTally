@@ -2,7 +2,7 @@
 //!
 //! 同时承载界面与窗口控制接口（/api/ui/*），供内嵌 WebView 的精简窗调用。
 
-use crate::config::{self, APP_HTML};
+use crate::config;
 use crate::record::Record;
 use crate::store::{append_records, load_db, Query, Shared};
 use crate::timeutil;
@@ -508,9 +508,9 @@ fn handle(shared: &Arc<Shared>, proxy: &Proxy, req: &Request, stream: &mut TcpSt
             let q = query_map(&req.query);
             // 只有内嵌 WebView（带 oswin=1）才注入桥接；网页版保持纯卡片模式
             let html = if q.contains_key("oswin") {
-                APP_HTML.replacen("</head>", &format!("{}</head>", SHIM), 1)
+                config::app_html().replacen("</head>", &format!("{}</head>", SHIM), 1)
             } else {
-                APP_HTML.to_string()
+                config::app_html().to_string()
             };
             respond(stream, 200, "text/html; charset=utf-8", html.as_bytes());
         }
@@ -724,10 +724,29 @@ fn handle(shared: &Arc<Shared>, proxy: &Proxy, req: &Request, stream: &mut TcpSt
         }
         ("POST", "/api/ui/apply_alpha") | ("GET", "/api/ui/apply_alpha") => {
             let q = query_map(&req.query);
-            let v = q.get("v").and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.88);
+            let v = q.get("v").and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.95);
             let hwnd = *shared.hwnd.lock().unwrap();
             let ok = win32::set_alpha(hwnd, v);
             respond_json(stream, 200, &json!({"ok": ok, "alpha": v}));
+        }
+        // 无边框窗口：页面标题区拖动、四边缩放、× 关闭都由这三个接口驱动。
+        // 拖动与缩放会阻塞到鼠标抬起，放到独立线程，不占用当前连接。
+        ("POST", "/api/ui/drag") | ("GET", "/api/ui/drag") => {
+            let hwnd = *shared.hwnd.lock().unwrap();
+            std::thread::spawn(move || win32::start_drag(hwnd));
+            respond_json(stream, 200, &json!({"ok": true}));
+        }
+        ("POST", "/api/ui/resize") | ("GET", "/api/ui/resize") => {
+            let q = query_map(&req.query);
+            let dir = q.get("d").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
+            let hwnd = *shared.hwnd.lock().unwrap();
+            std::thread::spawn(move || win32::start_resize(hwnd, dir));
+            respond_json(stream, 200, &json!({"ok": true, "dir": dir}));
+        }
+        ("POST", "/api/ui/close") | ("GET", "/api/ui/close") => {
+            let hwnd = *shared.hwnd.lock().unwrap();
+            win32::close(hwnd);
+            respond_json(stream, 200, &json!({"ok": true}));
         }
         _ => respond(stream, 404, "text/plain; charset=utf-8", b"not found"),
     }

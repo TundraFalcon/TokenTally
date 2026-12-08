@@ -14,6 +14,36 @@
       "root": "~/.workbuddy/projects",
       "pattern": "*.jsonl",
       "enabled": true
+    },
+    "Claude": {
+      "root": "~/.claude/projects",
+      "pattern": "*.jsonl",
+      "enabled": true
+    },
+    "Gemini": {
+      "root": "~/.gemini/tmp",
+      "pattern": "session-*.json*",
+      "enabled": true
+    },
+    "Qwen Code": {
+      "root": "~/.qwen",
+      "pattern": "*.json*",
+      "enabled": true
+    },
+    "Cline": {
+      "root": "${APPDATA}/Code/User/globalStorage/saoudrizwan.claude-dev/tasks;${APPDATA}/Code - Insiders/User/globalStorage/saoudrizwan.claude-dev/tasks;${APPDATA}/Cursor/User/globalStorage/saoudrizwan.claude-dev/tasks;~/.cline/data/tasks",
+      "pattern": "ui_messages.json",
+      "enabled": true
+    },
+    "Aider": {
+      "root": "~/.aider",
+      "pattern": "analytics.jsonl",
+      "enabled": true
+    },
+    "DeepSeek Harness": {
+      "root": "${DSH_HOME}/sessions;~/.dsh/sessions",
+      "pattern": "session*.jsonl.zstd",
+      "enabled": true
     }
   }
 }

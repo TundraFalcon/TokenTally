@@ -26,6 +26,21 @@ ADAPTERS = {
 FILE_LIST_TTL = 30.0
 
 
+def activity_start(today):
+    """最近一整年的起点：去年同一天再往后一天，含今天共 365 天，跨 2 月 29 日为 366 天。
+
+    与 Rust 侧 `activity_start` 和前端 `hmYearStart` 同口径。
+    """
+    import datetime as _dt
+
+    day = _dt.date.fromisoformat(today)
+    try:
+        prev = day.replace(year=day.year - 1)
+    except ValueError:  # 2 月 29 日在上一年不存在，退到 28 日
+        prev = day.replace(year=day.year - 1, day=28)
+    return (prev + _dt.timedelta(days=1)).isoformat()
+
+
 class LiveStore:
     """增量扫描器；线程安全，供后台线程与 HTTP 线程共用。"""
 
@@ -203,6 +218,8 @@ class LiveStore:
             rows = [r for r in rows if r.platform == platform]
         if project and project != "all" and project in valid_projects:
             rows = [r for r in rows if r.project == project]
+        # 热力图固定看全年，保留范围筛选前的行；平台/项目筛选仍然生效。
+        year_rows = rows
         rows = aggregate.filter_range(rows, range_key)
         total = summarize(rows)
         if effective_only:
@@ -339,6 +356,26 @@ class LiveStore:
             d["models"][r.model] = d["models"].get(r.model, 0) + r.total
         daily = [by_day[k] for k in sorted(by_day)[-30:]]
 
+        # 全年活动热力图：最近 12 个自然月按日汇总，空白日由前端补齐。
+        today = time.strftime("%Y-%m-%d")
+        act_start = activity_start(today)
+        act_days = {}
+        for r in year_rows:
+            if r.date < act_start or r.date > today:
+                continue
+            d = act_days.setdefault(r.date, {
+                "date": r.date, "total": 0, "uncached_in": 0, "cached_in": 0,
+                "out": 0, "requests": 0, "records": 0})
+            cached = 0 if effective_only else r.cached_in
+            d["uncached_in"] += r.uncached_in
+            d["cached_in"] += cached
+            d["out"] += r.out
+            d["total"] = d["uncached_in"] + d["cached_in"] + d["out"]
+            d["requests"] += r.requests
+            d["records"] += 1
+        activity = {"start": act_start, "end": today,
+                    "days": [act_days[k] for k in sorted(act_days)]}
+
         projects = sorted({r.project for r in self.records()})
         platforms = sorted({r.platform for r in self.records()})
         total_usd = 0.0
@@ -395,6 +432,7 @@ class LiveStore:
             "bars": bars,
             "recent": recent,
             "daily": daily,
+            "activity": activity,
             "projects": projects,
             "platforms": platforms,
             "sources": self.file_status(),

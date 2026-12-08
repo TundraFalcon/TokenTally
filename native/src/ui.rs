@@ -5,13 +5,14 @@
 
 use crate::store::Shared;
 use crate::win32;
+use std::path::PathBuf;
 use std::sync::Arc;
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy};
 use tao::platform::windows::WindowExtWindows;
 use tao::window::{Window, WindowBuilder, WindowId};
-use wry::{WebView, WebViewBuilder};
+use wry::{WebContext, WebView, WebViewBuilder};
 
 pub enum UserEvent {
     OpenWorkspace,
@@ -24,8 +25,25 @@ pub fn new_event_loop() -> UiEventLoop {
     EventLoopBuilder::<UserEvent>::with_user_event().build()
 }
 
-fn build_webview(window: &tao::window::Window, url: &str) -> Result<WebView, String> {
-    WebViewBuilder::new()
+/// WebView2 的用户数据（HTTP 缓存、GPU 着色器缓存）默认落在 exe 同级的
+/// `<exe>.exe.WebView2`，跑几次就能涨到几十 MB，把发行目录撑爆。
+/// 改到 `%LOCALAPPDATA%\TokenTally\WebView2` 后，发行目录只剩一个 exe。
+fn webview_data_dir() -> PathBuf {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("APPDATA").map(PathBuf::from))
+        .unwrap_or_else(std::env::temp_dir);
+    let dir = base.join("TokenTally").join("WebView2");
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
+fn build_webview(
+    window: &tao::window::Window,
+    url: &str,
+    ctx: &mut WebContext,
+) -> Result<WebView, String> {
+    WebViewBuilder::with_web_context(ctx)
         .with_url(url)
         .build(window)
         .map_err(|e| {
@@ -56,6 +74,10 @@ pub fn run(
         .with_title(title)
         .with_inner_size(LogicalSize::new(width as f64, height as f64))
         .with_min_inner_size(LogicalSize::new(300.0, 380.0))
+        // 无系统边框：标题区由页面自绘并调 win32::start_drag 拖动，
+        // 最小化按需求关闭，关闭按钮改由页面上的 × 触发。
+        .with_decorations(false)
+        .with_minimizable(false)
         .build(&event_loop)
         .map_err(|e| format!("创建窗口失败：{}", e))?;
     let main_id = window.id();
@@ -69,7 +91,9 @@ pub fn run(
         win32::resize_outer(hwnd, width, height);
     }
 
-    let _webview = build_webview(&window, &url)?;
+    // 两个窗口共用同一份 WebView2 用户数据，避免二进制落盘位置重复占空间
+    let mut ctx = WebContext::new(Some(webview_data_dir()));
+    let _webview = build_webview(&window, &url, &mut ctx)?;
 
     let mut child: Option<(WindowId, Window, WebView)> = None;
     event_loop.run(move |event, el, control_flow| {
@@ -85,7 +109,7 @@ pub fn run(
                     .with_min_inner_size(LogicalSize::new(520.0, 420.0))
                     .build(el);
                 let Ok(win) = win else { return };
-                match build_webview(&win, &workspace_url) {
+                match build_webview(&win, &workspace_url, &mut ctx) {
                     Ok(view) => child = Some((win.id(), win, view)),
                     Err(e) => {
                         crate::notify("工作区窗口打开失败", &e);

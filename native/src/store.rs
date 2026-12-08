@@ -3,7 +3,10 @@
 //! 库格式与 Python 版一致（单文件 JSONL，首行 _meta），只存归一化记录。
 //! 增量策略：按字节偏移只读新增部分，残留半行留到下次补齐；文件被截断则重头解析。
 
-use crate::adapters::{self, CodexState, WbState, CODEX, WB};
+use crate::adapters::{
+    self, ClaudeState, CodexState, GeminiState, WbState, AIDER, CLAUDE, CLINE, CODEX, DSH, GEMINI,
+    QWEN, WB,
+};
 use crate::config::{load_pricing, Config, PlatformSpec};
 use crate::discover;
 use crate::record::{self, Record, Summary};
@@ -25,6 +28,16 @@ fn r6(x: f64) -> f64 {
 
 fn r6o(x: Option<f64>) -> Option<f64> {
     x.map(r6)
+}
+
+/// 最近一整年的起点：去年同一天再往后一天，含今天共 365 天，
+/// 区间跨到 2 月 29 日时自然变成 366 天。与前端 `hmYearStart` 同口径。
+fn activity_start(today: &str) -> String {
+    let (y, m, d) = timeutil::parse_date(today);
+    // 去年可能没有 2 月 29 日，退到 28 日；结果再 +1 天，两种写法等价。
+    let prev_day = if m == 2 && d == 29 { 28 } else { d };
+    let base = format!("{:04}-{:02}-{:02}", y - 1, m, prev_day);
+    timeutil::add_days(&base, 1)
 }
 
 // ---------------------------------------------------------------- 本地库
@@ -73,7 +86,7 @@ pub fn append_records(path: &Path, records: &[Record]) -> usize {
     };
     let mut buf = String::with_capacity(records.len() * 180);
     for r in records {
-        buf.push_str(&serde_json::to_string(&r.to_json()).unwrap_or_default());
+        r.write_json_line(&mut buf);
         buf.push('\n');
     }
     if fh.write_all(buf.as_bytes()).is_err() {
@@ -94,7 +107,7 @@ pub fn delete_fingerprints(path: &Path, fps: &HashSet<String>) {
     let mut buf = String::from(META_LINE);
     buf.push('\n');
     for r in &keep {
-        buf.push_str(&serde_json::to_string(&r.to_json()).unwrap_or_default());
+        r.write_json_line(&mut buf);
         buf.push('\n');
     }
     let _ = fs::write(path, buf);
@@ -103,6 +116,13 @@ pub fn delete_fingerprints(path: &Path, fps: &HashSet<String>) {
 /// 游标状态文件：与本地库同目录、同名加 .state.json。
 fn state_path(db: &Path) -> PathBuf {
     sidecar_path(db, "state.json")
+}
+
+/// 基准测试用：清掉库与全部旁挂状态，让下一次扫描回到冷启动全量。
+pub fn bench_reset(db: &Path) {
+    for p in [db.to_path_buf(), state_path(db), cutoff_path(db)] {
+        let _ = fs::remove_file(p);
+    }
 }
 
 fn sidecar_path(db: &Path, suffix: &str) -> PathBuf {
@@ -180,6 +200,114 @@ struct FileCursor {
     lines: i64,
 }
 
+/// 首扫（还没有游标）的文件彼此独立：每个文件的状态都从空开始，
+/// 因此可以按文件切分到多个线程并行解析，再回到主线程串行并库。
+/// 去重顺序、落盘顺序与串行版本一致，只是把解析的 CPU 时间摊到多核。
+struct ScanJob {
+    path: String,
+    platform: String,
+    size: u64,
+    whole: bool,
+}
+
+fn run_scan_job(job: &ScanJob) -> (Vec<Record>, Vec<u8>, i64) {
+    let path = job.path.as_str();
+    if job.whole {
+        let parsed = if job.platform == DSH {
+            match fs::read(path) {
+                Ok(raw) => match adapters::decode_zstd_frames(&raw) {
+                    Ok(bytes) => adapters::parse_dsh(path, &String::from_utf8_lossy(&bytes)),
+                    Err(_) => Vec::new(),
+                },
+                Err(_) => Vec::new(),
+            }
+        } else {
+            match fs::read_to_string(path) {
+                Ok(text) => {
+                    if job.platform == GEMINI {
+                        adapters::parse_gemini(path, &text, &mut GeminiState::default())
+                    } else if job.platform == QWEN {
+                        adapters::parse_gemini_as(QWEN, path, &text, &mut GeminiState::default())
+                    } else {
+                        adapters::parse_cline(path, &text)
+                    }
+                }
+                Err(_) => Vec::new(),
+            }
+        };
+        return (parsed, Vec::new(), 0);
+    }
+    let Ok(mut fh) = fs::File::open(path) else {
+        return (Vec::new(), Vec::new(), 0);
+    };
+    let mut data = Vec::with_capacity((job.size as usize).min(16 << 20));
+    if fh.read_to_end(&mut data).is_err() {
+        return (Vec::new(), Vec::new(), 0);
+    }
+    let cut = data.iter().rposition(|b| *b == b'\n');
+    let mut carry: Vec<u8> = Vec::new();
+    let head_end = match cut {
+        Some(pos) => {
+            carry.extend_from_slice(&data[pos + 1..]);
+            pos + 1
+        }
+        None => 0,
+    };
+    if cut.is_none() {
+        carry = std::mem::take(&mut data);
+    }
+    let head = String::from_utf8_lossy(&data[..head_end]);
+    let lines: Vec<&str> = head.split('\n').filter(|s| !s.is_empty()).collect();
+    let count = lines.len() as i64;
+    let parsed = if job.platform == CODEX {
+        adapters::parse_codex(path, &lines, &mut CodexState::default(), 1)
+    } else if job.platform == CLAUDE {
+        adapters::parse_claude(path, &lines, &mut ClaudeState::default(), 1)
+    } else if job.platform == QWEN {
+        adapters::parse_qwen(path, &lines, &mut ClaudeState::default(), 1)
+    } else if job.platform == AIDER {
+        let mut model: Option<String> = None;
+        adapters::parse_aider(path, &lines, &mut model)
+    } else {
+        adapters::parse_workbuddy(path, &lines, &mut WbState::new(path), 1)
+    };
+    (parsed, carry, count)
+}
+
+/// 动态取任务的并行执行：按文件体积从大到小排队（最长任务优先），
+/// 每个线程抢下一个未处理文件，避免大文件被排到最后一个线程上收尾。
+fn run_jobs_parallel(jobs: &[ScanJob]) -> Vec<(Vec<Record>, Vec<u8>, i64)> {
+    let cores = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .clamp(1, 16)
+        .min(jobs.len().max(1));
+    let mut order: Vec<usize> = (0..jobs.len()).collect();
+    order.sort_by_key(|&i| std::cmp::Reverse(jobs[i].size));
+    let cursor = std::sync::atomic::AtomicUsize::new(0);
+    let out: Mutex<Vec<Option<(Vec<Record>, Vec<u8>, i64)>>> = Mutex::new(vec![None; jobs.len()]);
+    std::thread::scope(|s| {
+        for _ in 0..cores {
+            s.spawn(|| loop {
+                let i = cursor.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if i >= order.len() {
+                    break;
+                }
+                let idx = order[i];
+                let res = run_scan_job(&jobs[idx]);
+                if let Ok(mut slots) = out.lock() {
+                    slots[idx] = Some(res);
+                }
+            });
+        }
+    });
+    out.into_inner()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|x| x.unwrap_or((Vec::new(), Vec::new(), 0)))
+        .collect()
+}
+
 pub struct Live {
     conf: Config,
     pub db_path: PathBuf,
@@ -188,6 +316,11 @@ pub struct Live {
     cursors: HashMap<String, FileCursor>,
     codex_states: HashMap<String, CodexState>,
     wb_states: HashMap<String, WbState>,
+    claude_states: HashMap<String, ClaudeState>,
+    gemini_states: HashMap<String, GeminiState>,
+    qwen_states: HashMap<String, ClaudeState>,
+    /// Aider 的 analytics 里模型名只在 cli session 事件出现，按文件记住上一次
+    aider_models: HashMap<String, Option<String>>,
     by_file: HashMap<String, HashSet<String>>,
     /// 上次退出时的扫描游标（path -> 偏移/行数/大小/修改时间），用于秒开
     resume: HashMap<String, (u64, i64, u64, u64)>,
@@ -255,6 +388,10 @@ impl Live {
             cursors: HashMap::new(),
             codex_states: HashMap::new(),
             wb_states: HashMap::new(),
+            claude_states: HashMap::new(),
+            gemini_states: HashMap::new(),
+            qwen_states: HashMap::new(),
+            aider_models: HashMap::new(),
             by_file,
             records,
             duplicates: 0,
@@ -350,6 +487,31 @@ impl Live {
         &self.conf.platforms
     }
 
+    /// 把一批解析结果并入内存表与待落盘队列。清空时间界线之前的历史行、
+    /// 以及与现有记录同 fingerprint 的行都跳过（不重复入库）。
+    fn absorb(&mut self, path: &str, parsed: Vec<Record>, fresh: &mut Vec<Record>, added: &mut i64) {
+        // 命中已存在的 key 时不再分配路径字符串（扫描中每个文件只会新建一次）
+        if !self.by_file.contains_key(path) {
+            self.by_file.insert(path.to_string(), HashSet::new());
+        }
+        let known = self.by_file.get_mut(path).unwrap();
+        for rec in parsed {
+            if self.cutoff > 0.0 && rec.timestamp < self.cutoff {
+                continue;
+            }
+            if self.records.contains_key(&rec.fingerprint) {
+                self.duplicates += 1;
+                continue;
+            }
+            let fp = rec.fingerprint.clone();
+            known.insert(fp.clone());
+            // 内存表与待落盘队列各需一份；指纹串只再克隆一次
+            self.records.insert(fp, rec.clone());
+            fresh.push(rec);
+            *added += 1;
+        }
+    }
+
     /// 一次增量扫描，返回 (新增, 移除)。
     pub fn scan(&mut self) -> (i64, i64) {
         self.ensure_files(false);
@@ -378,6 +540,11 @@ impl Live {
                 }
             });
             let Some(platform) = platform else { continue };
+            // 只有 Codex 需要靠尾部回放重建模型/项目上下文。Claude 每行自带模型与
+            // cwd，Gemini 是整文档解析，两者都不能在这里预置游标（否则首扫会被跳过）。
+            if platform != CODEX && platform != WB {
+                continue;
+            }
             let tail_len = offset.min(256 * 1024);
             let start = offset - tail_len;
             let Ok(mut fh) = fs::File::open(&path) else { continue };
@@ -444,15 +611,65 @@ impl Live {
             );
         }
 
+        // 首扫文件并行解析：冷启动时几十个文件逐个读+解析是主要耗时，
+        // 文件之间没有共享状态，按文件分片到多核能直接压缩墙钟时间。
+        let mut jobs: Vec<ScanJob> = Vec::new();
+        for (platform, paths) in &files {
+            if !specs.contains_key(platform) || !adapters::is_known_platform(platform) {
+                continue;
+            }
+            for path in paths {
+                if self.cursors.contains_key(path) {
+                    continue;
+                }
+                let Ok(meta) = fs::metadata(path) else { continue };
+                let size = meta.len();
+                if size == 0 {
+                    continue;
+                }
+                let whole = platform == GEMINI
+                    || platform == CLINE
+                    || platform == DSH
+                    || (platform == QWEN && path.ends_with(".json"));
+                jobs.push(ScanJob {
+                    path: path.clone(),
+                    platform: platform.clone(),
+                    size,
+                    whole,
+                });
+            }
+        }
+        let mut done: HashSet<String> = HashSet::new();
+        // 排障开关：设 TOKENTALLY_SERIAL=1 强制单线程解析，便于对比结果与定位差异
+        let parallel = std::env::var_os("TOKENTALLY_SERIAL").is_none();
+        if parallel && jobs.len() >= 2 {
+            let results = run_jobs_parallel(&jobs);
+            for (job, (parsed, carry, lines)) in jobs.iter().zip(results) {
+                self.cursors.insert(
+                    job.path.clone(),
+                    FileCursor {
+                        offset: job.size,
+                        carry,
+                        lines,
+                    },
+                );
+                done.insert(job.path.clone());
+                self.absorb(&job.path, parsed, &mut fresh, &mut added);
+            }
+        }
+
         for (platform, paths) in &files {
             let Some(spec) = specs.get(platform) else {
                 continue;
             };
             let _ = spec;
-            if platform != CODEX && platform != WB {
+            if !adapters::is_known_platform(platform) {
                 continue;
             }
             for path in paths {
+                if done.contains(path) {
+                    continue;
+                }
                 let Ok(meta) = fs::metadata(path) else { continue };
                 let size = meta.len();
                 let cursor = self.cursors.entry(path.clone()).or_insert(FileCursor {
@@ -475,43 +692,96 @@ impl Live {
                     self.cursors.remove(path);
                     self.codex_states.remove(path);
                     self.wb_states.remove(path);
+                    self.claude_states.remove(path);
+                    self.gemini_states.remove(path);
+                    self.qwen_states.remove(path);
+                    self.aider_models.remove(path);
                     continue;
                 }
                 if size == cursor.offset && cursor.carry.is_empty() {
+                    continue;
+                }
+                // 整文档型日志（Gemini 会话、Cline 任务、Qwen 早期 session.json、DSH 压缩会话）
+                // 不能按字节偏移续读，只会拿到半截 JSON 或半截压缩帧；内容一变就整份
+                // 重解析，靠 fingerprint 去重。
+                let whole_file = platform == GEMINI
+                    || platform == CLINE
+                    || platform == DSH
+                    || (platform == QWEN && path.ends_with(".json"));
+                if whole_file {
+                    let parsed = if platform == DSH {
+                        let Ok(raw) = fs::read(path) else { continue };
+                        let Ok(bytes) = adapters::decode_zstd_frames(&raw) else {
+                            continue;
+                        };
+                        let text = String::from_utf8_lossy(&bytes);
+                        adapters::parse_dsh(path, &text)
+                    } else {
+                        let Ok(text) = fs::read_to_string(path) else { continue };
+                        if platform == GEMINI {
+                            let st = self
+                                .gemini_states
+                                .entry(path.clone())
+                                .or_insert_with(GeminiState::default);
+                            adapters::parse_gemini(path, &text, st)
+                        } else if platform == QWEN {
+                            let st = self
+                                .gemini_states
+                                .entry(path.clone())
+                                .or_insert_with(GeminiState::default);
+                            adapters::parse_gemini_as(QWEN, path, &text, st)
+                        } else {
+                            adapters::parse_cline(path, &text)
+                        }
+                    };
+                    if let Some(cur) = self.cursors.get_mut(path) {
+                        cur.offset = size;
+                        cur.lines = 0;
+                        cur.carry.clear();
+                    }
+                    self.absorb(path, parsed, &mut fresh, &mut added);
                     continue;
                 }
                 let Ok(mut fh) = fs::File::open(path) else { continue };
                 if fh.seek(SeekFrom::Start(cursor.offset)).is_err() {
                     continue;
                 }
-                let mut chunk = Vec::new();
+                // 预分配到位，避免大文件 read_to_end 反复扩容拷贝（上限 16MB，更大交给自动增长）
+                let need = (size - cursor.offset) as usize;
+                let mut chunk = Vec::with_capacity(need.min(16 << 20));
                 if fh.take(size - cursor.offset).read_to_end(&mut chunk).is_err() {
                     continue;
                 }
                 let mut data = std::mem::take(&mut cursor.carry);
                 data.extend_from_slice(&chunk);
-                let lines_owned: Vec<String>;
-                let new_carry: Vec<u8>;
-                match data.iter().rposition(|b| *b == b'\n') {
+                // 行切片直接借用原始缓冲区，不再逐行 to_string 复制
+                let cut = data.iter().rposition(|b| *b == b'\n');
+                let mut new_carry: Vec<u8> = Vec::new();
+                let head_end = match cut {
                     Some(pos) => {
-                        let head = &data[..=pos];
-                        new_carry = data[pos + 1..].to_vec();
-                        lines_owned = String::from_utf8_lossy(head)
-                            .split('\n')
-                            .filter(|s| !s.is_empty())
-                            .map(|s| s.to_string())
-                            .collect();
+                        new_carry.extend_from_slice(&data[pos + 1..]);
+                        pos + 1
                     }
-                    None => {
-                        lines_owned = Vec::new();
-                        new_carry = data;
-                    }
+                    None => 0,
+                };
+                if cut.is_none() {
+                    new_carry = std::mem::take(&mut data);
                 }
-                let line_refs: Vec<&str> = lines_owned.iter().map(|s| s.as_str()).collect();
+                let head = String::from_utf8_lossy(&data[..head_end]);
+                let line_refs: Vec<&str> = head.split('\n').filter(|s| !s.is_empty()).collect();
                 let start_line = cursor.lines + 1;
                 let parsed = if platform == CODEX {
                     let st = self.codex_states.entry(path.clone()).or_default();
                     adapters::parse_codex(path, &line_refs, st, start_line)
+                } else if platform == CLAUDE {
+                    let st = self.claude_states.entry(path.clone()).or_default();
+                    adapters::parse_claude(path, &line_refs, st, start_line)
+                } else if platform == QWEN {
+                    let st = self.qwen_states.entry(path.clone()).or_default();
+                    adapters::parse_qwen(path, &line_refs, st, start_line)
+                } else if platform == AIDER {
+                    let model = self.aider_models.entry(path.clone()).or_insert(None);
+                    adapters::parse_aider(path, &line_refs, model)
                 } else {
                     let st = self
                         .wb_states
@@ -524,21 +794,7 @@ impl Live {
                 cursor.lines = start_line - 1 + count;
                 cursor.offset = size;
                 cursor.carry = new_carry;
-                let known = self.by_file.entry(path.clone()).or_default();
-                for rec in parsed {
-                    // 清空之后，旧日志行即使再次出现也不得重新入库
-                    if self.cutoff > 0.0 && rec.timestamp < self.cutoff {
-                        continue;
-                    }
-                    if self.records.contains_key(&rec.fingerprint) {
-                        self.duplicates += 1;
-                        continue;
-                    }
-                    known.insert(rec.fingerprint.clone());
-                    self.records.insert(rec.fingerprint.clone(), rec.clone());
-                    fresh.push(rec);
-                    added += 1;
-                }
+                self.absorb(path, parsed, &mut fresh, &mut added);
             }
         }
         if !fresh.is_empty() {
@@ -618,10 +874,15 @@ impl Live {
         self.records.keys().cloned().collect()
     }
 
-    pub fn file_status(&self) -> Vec<(String, usize)> {
+    /// 数据源状态：平台名、发现到的文件数、支持档位（实测 / 测试 / 预留）。
+    pub fn file_status(&self) -> Vec<(String, usize, &'static str)> {
         let mut out = Vec::new();
         for name in self.conf.platforms.keys() {
-            out.push((name.clone(), self.files.get(name).map(|v| v.len()).unwrap_or(0)));
+            out.push((
+                name.clone(),
+                self.files.get(name).map(|v| v.len()).unwrap_or(0),
+                adapters::support_tier(name),
+            ));
         }
         out
     }
@@ -643,6 +904,50 @@ impl Live {
 
     // ------------------------------------------------------------ 快照
 
+    /// 最近 12 个自然月的按日活动。跟随平台/项目/有效口径筛选，但不受上方
+    /// 日/周/月范围选择影响——热力图固定展示全年，空白日由前端补齐。
+    fn activity(&self, rows: &[&Record], effective: bool, today: &str) -> Value {
+        #[derive(Default)]
+        struct Day {
+            total: i64,
+            uncached_in: i64,
+            cached_in: i64,
+            out: i64,
+            requests: i64,
+            records: i64,
+        }
+        let start = activity_start(today);
+        let mut by_day: BTreeMap<&str, Day> = BTreeMap::new();
+        for r in rows {
+            if r.date.as_str() < start.as_str() || r.date.as_str() > today {
+                continue;
+            }
+            let cached = if effective { 0 } else { r.cached_in };
+            let e = by_day.entry(r.date.as_str()).or_default();
+            e.uncached_in += r.uncached_in;
+            e.cached_in += cached;
+            e.out += r.out;
+            e.total += r.uncached_in + cached + r.out;
+            e.requests += r.requests;
+            e.records += 1;
+        }
+        let days: Vec<Value> = by_day
+            .into_iter()
+            .map(|(date, d)| {
+                json!({
+                    "date": date,
+                    "total": d.total,
+                    "uncached_in": d.uncached_in,
+                    "cached_in": d.cached_in,
+                    "out": d.out,
+                    "requests": d.requests,
+                    "records": d.records,
+                })
+            })
+            .collect();
+        json!({ "start": start, "end": today, "days": days })
+    }
+
     pub fn snapshot(&self, q: &Query) -> Value {
         let top_n = q.top.unwrap_or(self.conf.top_n);
         let pricing = crate::config::load_pricing();
@@ -659,6 +964,7 @@ impl Live {
             rows.retain(|r| r.project == q.project);
         }
         let (today, weekday) = timeutil::today();
+        let activity = self.activity(&rows, q.effective, &today);
         let start = match q.range.as_str() {
             "day" => Some(today.clone()),
             "week" => Some(timeutil::add_days(&today, -(weekday as i64))),
@@ -1049,9 +1355,10 @@ impl Live {
             "bars": bars,
             "recent": recent,
             "daily": daily,
+            "activity": activity,
             "projects": projects,
             "platforms": platforms,
-            "sources": self.file_status().iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>(),
+            "sources": self.file_status().iter().map(|(k, v, t)| json!([k, v, t])).collect::<Vec<_>>(),
         })
     }
 
@@ -1301,5 +1608,218 @@ mod tests {
     fn path_display_and_case() {
         assert_eq!(display_name(r"H:/DevShield/"), "DevShield");
         assert_eq!(norm_path("H:/Token Totaly/"), r"h:\token totaly");
+    }
+
+    #[test]
+    fn activity_start_covers_one_year() {
+        assert_eq!(activity_start("2026-12-08"), "2025-12-09");
+        assert_eq!(activity_start("2026-02-28"), "2025-03-01");
+        // 区间跨到 2 月 29 日时为 366 天：2027-03-02 → 2028-03-01。
+        assert_eq!(activity_start("2028-03-01"), "2027-03-02");
+    }
+
+    #[test]
+    fn activity_sums_are_stable_and_ignore_date_range_filter() {
+        let dir = test_dir("activity");
+        let db = dir.join("db.jsonl");
+        ensure_db(&db).unwrap();
+        let today = timeutil::today().0;
+        let yesterday = timeutil::add_days(&today, -1);
+        let rows = [
+            Record {
+                fingerprint: "a".into(), date: today.clone(), model: "m".into(),
+                uncached_in: 10, cached_in: 5, out: 2, requests: 1, ..Default::default()
+            },
+            Record {
+                fingerprint: "b".into(), date: yesterday, model: "m".into(),
+                uncached_in: 20, cached_in: 8, out: 4, requests: 2, ..Default::default()
+            },
+        ];
+        append_records(&db, &rows);
+        let live = Live::new(Config::default(), db);
+        let mut q = Query::default();
+        q.range = "day".into();
+        let snap = live.snapshot(&q);
+        let act = &snap["activity"];
+
+        assert_eq!(act["start"], json!(activity_start(&today)));
+        assert_eq!(act["end"], json!(today));
+        let days = act["days"].as_array().unwrap();
+        assert_eq!(days.len(), 2);
+        let total: i64 = days.iter().map(|d| d["total"].as_i64().unwrap()).sum();
+        let cached: i64 = days.iter().map(|d| d["cached_in"].as_i64().unwrap()).sum();
+        let requests: i64 = days.iter().map(|d| d["requests"].as_i64().unwrap()).sum();
+        assert_eq!(total, 49);
+        assert_eq!(cached, 13);
+        assert_eq!(requests, 3);
+        // 日期范围缩到「今天」时，原柱状图只剩一天，活动热力图仍保留全年数据。
+        assert_eq!(snap["daily"].as_array().unwrap().len(), 1);
+
+        q.effective = true;
+        let effective = live.snapshot(&q);
+        let days = effective["activity"]["days"].as_array().unwrap();
+        let total: i64 = days.iter().map(|d| d["total"].as_i64().unwrap()).sum();
+        assert_eq!(total, 36);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// 端到端：Claude / Gemini 适配器接进扫描流程后能被发现、解析并跨批去重。
+    /// 样本按两平台的公开日志格式构造（本机无真实日志，标未实测）。
+    #[test]
+    fn claude_and_gemini_scan_end_to_end() {
+        let dir = test_dir("platforms");
+        let claude_dir = dir.join("claude").join("projects").join("H--TokenTally");
+        fs::create_dir_all(&claude_dir).unwrap();
+        let claude_file = claude_dir.join("sess.jsonl");
+        let head = r#"{"type":"user","timestamp":"2026-12-08T02:00:00.000Z","cwd":"H:\\TokenTally","message":{"role":"user"}}"#;
+        let turn = r#"{"type":"assistant","timestamp":"2026-12-08T02:00:05.000Z","cwd":"H:\\TokenTally","message":{"id":"msg_a","model":"claude-sonnet-5-5","usage":{"input_tokens":12,"output_tokens":345,"cache_read_input_tokens":6789,"cache_creation_input_tokens":1000}}}"#;
+        fs::write(&claude_file, format!("{}\n{}\n", head, turn)).unwrap();
+
+        let ghash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let gem_dir = dir.join("gemini").join("tmp").join(ghash).join("chats");
+        fs::create_dir_all(&gem_dir).unwrap();
+        let gem_file = gem_dir.join("session-2026-12-08T03-00.json");
+        let doc = r#"{"sessionId":"g1","projectHash":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","messages":[{"id":"m1","timestamp":"2026-12-08T03:00:01.000Z","type":"user"},{"id":"m2","timestamp":"2026-12-08T03:00:05.000Z","type":"gemini","model":"gemini-3.8-flash","tokens":{"input":1000,"output":200,"cached":600,"thoughts":50,"tool":20,"total":1270}}]}"#;
+        fs::write(&gem_file, doc).unwrap();
+
+        let mut conf = Config::default();
+        conf.platforms.insert(
+            CLAUDE.to_string(),
+            PlatformSpec {
+                root: dir.join("claude").join("projects").to_string_lossy().to_string(),
+                pattern: "*.jsonl".into(),
+                enabled: true,
+            },
+        );
+        conf.platforms.insert(
+            GEMINI.to_string(),
+            PlatformSpec {
+                root: dir.join("gemini").join("tmp").to_string_lossy().to_string(),
+                pattern: "session-*.json*".into(),
+                enabled: true,
+            },
+        );
+        let db = dir.join("db.jsonl");
+        let mut live = Live::new(conf, db);
+
+        let (added, _) = live.scan();
+        assert_eq!(added, 2, "Claude 一条 + Gemini 一条");
+        let recs = live.records();
+        let claude = recs.iter().find(|r| r.platform == CLAUDE).unwrap();
+        assert_eq!(claude.project, "TokenTally");
+        assert_eq!(claude.uncached_in, 1012);
+        assert_eq!(claude.cached_in, 6789);
+        let gemini = recs.iter().find(|r| r.platform == GEMINI).unwrap();
+        assert_eq!(gemini.uncached_in, 420);
+        assert_eq!(gemini.out, 250);
+
+        // 未变化的文件不重复解析，也不产生重复记录
+        let (again, _) = live.scan();
+        assert_eq!(again, 0);
+        assert_eq!(live.record_count(), 2);
+
+        // 追加一行后只补这一条
+        let mut body = fs::read_to_string(&claude_file).unwrap();
+        body.push_str(r#"{"type":"assistant","timestamp":"2026-12-08T05:00:00.000Z","cwd":"H:\\TokenTally","message":{"id":"msg_c","model":"claude-haiku-5-5","usage":{"input_tokens":5,"output_tokens":60,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}"#);
+        body.push('\n');
+        fs::write(&claude_file, body).unwrap();
+        let (more, _) = live.scan();
+        assert_eq!(more, 1);
+        assert_eq!(live.record_count(), 3);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// 端到端：Qwen Code / Cline / Aider 三个第二批平台能被发现并入库。
+    /// 样本按公开格式构造（本机未安装），标「测试」档。
+    #[test]
+    fn qwen_cline_aider_scan_end_to_end() {
+        let dir = test_dir("platforms2");
+
+        let qwen_dir = dir.join("qwen").join("projects").join("h-TokenTally").join("chats");
+        fs::create_dir_all(&qwen_dir).unwrap();
+        let qwen_file = qwen_dir.join("sess.jsonl");
+        let qwen = concat!(
+            r#"{"uuid":"q1","timestamp":"2026-12-08T06:00:00.000Z","type":"user","cwd":"H://TokenTally","message":{"role":"user"}}"#,
+            "\n",
+            r#"{"uuid":"q2","timestamp":"2026-12-08T06:00:05.000Z","type":"assistant","cwd":"H://TokenTally","model":"qwen3-coder-plus","message":{"role":"model"},"usageMetadata":{"promptTokenCount":1200,"cachedContentTokenCount":800,"candidatesTokenCount":300,"thoughtsTokenCount":50,"toolUsePromptTokenCount":20}}"#,
+            "\n"
+        );
+        fs::write(&qwen_file, qwen).unwrap();
+
+        let cline_task = dir.join("cline").join("tasks").join("1717000000000");
+        fs::create_dir_all(&cline_task).unwrap();
+        fs::write(
+            cline_task.join("api_conversation_history.json"),
+            r##"[{"role":"user","content":[{"type":"text","text":"# Current Working Directory (H://Consul) Files"}]},{"role":"assistant","model":"claude-sonnet-5-5","content":[]}]"##,
+        )
+        .unwrap();
+        let payload = r#"{"tokensIn":500,"tokensOut":80,"cacheReads":200,"cacheWrites":100,"cost":0.0123}"#;
+        let ui = format!(
+            r#"[{{"ts":1717000000000,"type":"say","say":"api_req_started","text":{}}}]"#,
+            serde_json::to_string(payload).unwrap()
+        );
+        let cline_file = cline_task.join("ui_messages.json");
+        fs::write(&cline_file, &ui).unwrap();
+
+        let aider_dir = dir.join("aider");
+        fs::create_dir_all(&aider_dir).unwrap();
+        let aider_file = aider_dir.join("analytics.jsonl");
+        let aider = concat!(
+            r#"{"event":"cli session","properties":{"main_model":"gpt-5.6-sol"},"time":1796440000}"#,
+            "\n",
+            r#"{"event":"message_send","properties":{"prompt_tokens":1200,"completion_tokens":340,"cost":0.02},"time":1796440100}"#,
+            "\n"
+        );
+        fs::write(&aider_file, aider).unwrap();
+
+        let mut conf = Config::default();
+        let spec = |root: std::path::PathBuf, pattern: &str| PlatformSpec {
+            root: root.to_string_lossy().to_string(),
+            pattern: pattern.into(),
+            enabled: true,
+        };
+        conf.platforms.insert(QWEN.to_string(), spec(dir.join("qwen"), "*.json*"));
+        conf.platforms.insert(CLINE.to_string(), spec(dir.join("cline"), "ui_messages.json"));
+        conf.platforms.insert(AIDER.to_string(), spec(aider_dir.clone(), "analytics.jsonl"));
+
+        let db = dir.join("db.jsonl");
+        let mut live = Live::new(conf, db);
+        let (added, _) = live.scan();
+        assert_eq!(added, 3, "三个平台各一条");
+
+        let recs = live.records();
+        let q = recs.iter().find(|r| r.platform == QWEN).unwrap();
+        assert_eq!(q.project, "TokenTally");
+        assert_eq!(q.uncached_in, 420);
+        assert_eq!(q.cached_in, 800);
+        assert_eq!(q.out, 350);
+        let c = recs.iter().find(|r| r.platform == CLINE).unwrap();
+        assert_eq!(c.model, "claude-sonnet-5-5");
+        assert_eq!(c.project, "Consul");
+        assert_eq!(c.out, 80);
+        let a = recs.iter().find(|r| r.platform == AIDER).unwrap();
+        assert_eq!(a.model, "gpt-5.6-sol");
+        assert_eq!(a.uncached_in, 1200);
+
+        // 三个平台在数据源状态里各自带档位
+        let status = live.file_status();
+        let tier = |name: &str| {
+            status
+                .iter()
+                .find(|(k, _, _)| k == name)
+                .map(|(_, _, t)| *t)
+                .unwrap()
+        };
+        assert_eq!(tier(QWEN), "测试");
+        assert_eq!(tier(CLINE), "测试");
+        assert_eq!(tier(AIDER), "测试");
+
+        // 整文档型（Cline）内容变化后整份重解析但不重复入库
+        fs::write(&cline_file, &ui).unwrap();
+        let (again, _) = live.scan();
+        assert_eq!(again, 0);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

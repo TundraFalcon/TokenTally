@@ -1,5 +1,9 @@
 # -*- coding: utf-8 -*-
-"""TokenTally 单文件 exe 入口。"""
+"""TokenTally 兼容入口。
+
+桌面窗口与单文件发行版由 Rust 版 `tokentally.exe`（`native/`）承担；本入口只
+保留命令行能力，无参数时退化为浏览器面板。
+"""
 import os
 import sys
 
@@ -7,12 +11,17 @@ from src.version import __version__
 
 
 def _notify(title, text):
-    """窗口版 exe 没有控制台，用系统消息框反馈；源码运行仍打印。"""
+    """命令行优先打印；只有 stdout 写不出去时才退回系统消息框。"""
+    try:
+        print("%s\n%s" % (title, text))
+        return
+    except Exception:
+        pass
     try:
         import ctypes
         ctypes.windll.user32.MessageBoxW(None, text, title, 0x40)
     except Exception:
-        print(text)
+        pass
 
 
 def _merge(source):
@@ -71,8 +80,9 @@ def main(argv=None):
             port = int(args[args.index("--port") + 1])
         except (IndexError, ValueError):
             port = 0
-    from src.desktop import run_desktop
-    return run_desktop(port=port, compact="--compact" in args)
+    # 桌面窗口由 Rust 版 tokentally.exe 承担，Python 兼容版退化为浏览器面板。
+    from src.server import run_web
+    return run_web(port=port)
 
 
 def _write_crash(exc):

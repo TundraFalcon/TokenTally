@@ -10,7 +10,7 @@
   --cached:#93b4f5; --uncached:#2563eb; --out:#10b981;
   --ok:#0f9d58; --warn:#b45309; --warn-bg:#fef3c7; --err:#dc2626;
   --row:rgba(255,255,255,.72); --shadow:0 4px 14px rgba(15,23,42,.06);
-  --alpha:.88;
+  --alpha:.95;
   --c0:#2563eb;--c1:#7c3aed;--c2:#db2777;--c3:#ea580c;--c4:#ca8a04;--c5:#16a34a;
   --c6:#0891b2;--c7:#4f46e7;--c8:#9333ea;--c9:#e11d48;--c10:#65a30d;--c11:#0d9488;
 }
@@ -30,6 +30,14 @@ body{margin:0;background:var(--bg);color:var(--fg);
 .wrap{max-width:1120px;margin:0 auto;padding:16px 16px 44px}
 .bar{display:flex;align-items:center;justify-content:space-between;gap:10px;
   padding:7px 0 9px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.barRight{display:flex;align-items:center;gap:8px;margin-left:auto}
+/* 无边框桌面窗口：顶栏自绘为拖动区，× 关闭。浏览器里两者都不显示。 */
+body.oswin .bar{cursor:default}
+#winClose{display:none}
+body.oswin #winClose{display:block}
+#winClose{background:transparent;border:0;color:var(--dim);font-size:15px;line-height:1;
+  width:24px;height:24px;border-radius:6px;cursor:pointer;font-family:inherit;flex:none}
+#winClose:hover{background:rgba(128,128,128,.18);color:var(--fg)}
 .brand{font-weight:700;letter-spacing:.02em;font-size:15px}
 .sub{color:var(--dim);font-size:11.5px;margin-top:2px}
 .status{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--dim);
@@ -123,6 +131,41 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--uncached);outl
 .dbar:hover .tip{display:block}
 .days{color:var(--dim);font-size:10.5px;margin-top:5px}
 .days span{text-align:center;white-space:nowrap}
+/* ---- 用量热力图：最近一整年（365/366 天），同色系五档平滑渐变 ---- */
+.hmhead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.hmhead h2{margin:0}
+.hmwrap{overflow:hidden;padding:6px 12px 0}
+.hmgrid,.hmmons{--hm-cell:13px;--hm-gap:4px;display:grid;grid-auto-flow:column;
+  grid-template-rows:repeat(7,var(--hm-cell));grid-auto-columns:var(--hm-cell);
+  gap:var(--hm-gap);justify-content:flex-start}
+.hmmons{grid-template-rows:14px;margin-top:5px;color:var(--dim);font-size:10.5px;
+  line-height:14px}
+.hmmons span{white-space:nowrap;overflow:visible}
+.hmc{width:100%;height:100%;border-radius:3px;background:rgba(128,128,128,.13);
+  display:block;cursor:default}
+.hmc.void{background:transparent}
+.hmc:not(.void):hover{box-shadow:0 0 0 1.5px var(--fg)}
+.hmc.lv1,.hmlegend i.lv1{background:color-mix(in srgb,var(--uncached) 18%,var(--bg))}
+.hmc.lv2,.hmlegend i.lv2{background:color-mix(in srgb,var(--uncached) 37%,var(--bg))}
+.hmc.lv3,.hmlegend i.lv3{background:color-mix(in srgb,var(--uncached) 58%,var(--bg))}
+.hmc.lv4,.hmlegend i.lv4{background:color-mix(in srgb,var(--uncached) 80%,var(--bg))}
+.hmc.lv5,.hmlegend i.lv5{background:var(--uncached)}
+.hmlegend i.lv0{background:rgba(128,128,128,.13)}
+.hmlegend{display:flex;align-items:center;gap:5px;justify-content:flex-end;
+  color:var(--dim);font-size:10.5px;margin:7px 12px 0}
+.hmlegend i{width:11px;height:11px;border-radius:2.5px;display:block}
+.hmlegend .gap{width:6px}
+.hmtip{position:fixed;top:0;left:0;z-index:90;pointer-events:none;
+  background:var(--fg);color:var(--bg);font-size:11px;line-height:1.55;
+  padding:6px 9px;border-radius:6px;box-shadow:0 8px 22px rgba(0,0,0,.22);
+  white-space:nowrap;opacity:0;will-change:transform,opacity;
+  transition:opacity .06s linear}
+.hmtip b{font-weight:600;font-variant-numeric:tabular-nums}
+.hmtip .tk{color:var(--bg);opacity:.72}
+@media(max-width:760px){
+  .hmgrid,.hmmons{--hm-cell:8px;--hm-gap:3px}
+  .hmc{border-radius:2px}
+}
 @media(max-width:760px){
   .daily,.days{--day-w:5px;--day-gap:2px}
 }
@@ -308,7 +351,10 @@ body.cozy .days{padding:0 16px}
       <div class="brand">TokenTally <span style="font-weight:400;color:var(--dim)">· 实时用量账本</span></div>
       <div class="sub" id="sources">正在探测本地 AI 平台…</div>
     </div>
-    <div class="status"><span class="dot" id="dot"></span><span id="heartbeat">连接中…</span></div>
+    <div class="barRight">
+      <div class="status"><span class="dot" id="dot"></span><span id="heartbeat">连接中…</span></div>
+      <button id="winClose" type="button" title="关闭" aria-label="关闭">×</button>
+    </div>
   </div>
 
   <div class="controls">
@@ -335,8 +381,8 @@ body.cozy .days{padding:0 16px}
     <h2>界面设置</h2>
     <div class="srow">
       <label for="alpha">精简窗背景不透明度</label>
-      <input type="range" id="alpha" min="55" max="100" step="1" value="88">
-      <output id="alphaVal" for="alpha">88%</output>
+      <input type="range" id="alpha" min="55" max="100" step="1" value="95">
+      <output id="alphaVal" for="alpha">95%</output>
     </div>
     <div class="srow">
       <span>界面密度</span>
@@ -361,7 +407,8 @@ body.cozy .days{padding:0 16px}
     <details class="sect" id="readmeBox">
       <summary>使用说明（README）</summary>
       <div class="readme">
-        <b>它做什么</b>：只读扫描本机 Codex / WorkBuddy 日志，把每次请求的 Token、积分与美元估算汇总到本地库；不登录、不上传、不改原始日志。
+        <b>它做什么</b>：只读扫描本机 Codex / WorkBuddy / Claude Code / Gemini CLI / Qwen Code / Cline / Aider / DeepSeek Harness 日志，把每次请求的 Token、积分与美元估算汇总到本地库；不登录、不上传、不改原始日志。<br>
+        <b>支持状态</b>：数据源行里每个平台后括号标注档位——「实测」为本机有真实日志并核对过总量，「测试」为按公开日志格式实现且通过单元测试但尚无真机日志，未安装的平台显示在「未发现」里。
         <ul>
           <li><b>看板</b>：统计柱、实时请求与每日趋势；可按时间 / 平台 / 项目筛选，切换 Token / $ 单位。</li>
           <li><b>工作区</b>：添加工作地址文件夹后，记录优先归入该文件夹，未命中沿用项目名；点「打开工作区子页」看独立视图。</li>
@@ -463,6 +510,12 @@ body.cozy .days{padding:0 16px}
     <div class="days" id="days"></div>
   </div>
 
+  <div class="panel">
+    <div class="hmhead"><h2>用量热力图</h2></div>
+    <div class="hmwrap"><div class="hmgrid" id="hmGrid"></div><div class="hmmons" id="hmMonths"></div></div>
+    <div class="hmlegend"><span id="hmMeta"></span><span style="flex:1"></span>少<i class="lv0"></i><i class="lv1"></i><i class="lv2"></i><i class="lv3"></i><i class="lv4"></i><i class="lv5"></i>多</div>
+  </div>
+
   <div class="foot" id="foot"></div>
 </div>
 
@@ -472,6 +525,7 @@ body.cozy .days{padding:0 16px}
       <span class="cheadBtns">
         <button id="compactSettings" type="button" title="背景不透明度" aria-label="背景不透明度">⚙</button>
         <button id="compactBack" type="button">返回</button>
+        <button id="compactClose" type="button" title="关闭" aria-label="关闭">×</button>
       </span></div>
     <div class="ctabs" id="compactTabs">
       <button data-v="bars" type="button" class="on">统计图</button>
@@ -480,8 +534,8 @@ body.cozy .days{padding:0 16px}
   </div>
   <div class="cpanel" id="compactSettingsPanel" hidden>
     <label for="calpha">背景不透明度</label>
-    <input type="range" id="calpha" min="55" max="100" step="1" value="88">
-    <output id="calphaVal">88%</output>
+    <input type="range" id="calpha" min="55" max="100" step="1" value="95">
+    <output id="calphaVal">95%</output>
   </div>
   <div id="compactBody">
     <div class="rows" id="compactRows"></div>
@@ -520,6 +574,7 @@ body.cozy .days{padding:0 16px}
     </div>
   </div>
 </div>
+<div class="hmtip" id="hmTip"></div>
 <script>
 (function(){
   "use strict";
@@ -537,7 +592,7 @@ body.cozy .days{padding:0 16px}
   if(state.workspace)document.body.classList.add("workspace");
   // pywebview 桥接只在桌面窗口版存在；网页版全部降级为卡片浮窗。
   var api=(window.pywebview&&window.pywebview.api)||null;
-  var prefs={alpha:.88,density:"compact",workspaces:[],archive_dir:""};
+  var prefs={alpha:.95,density:"compact",workspaces:[],archive_dir:""};
   function apiReady(){
     var a=window.pywebview&&window.pywebview.api;
     // 早期注入的 api 可能还没挂上方法，等到有 load_settings 才算真正就绪
@@ -714,8 +769,14 @@ body.cozy .days{padding:0 16px}
   }
   function render(s){
     var t=s.total||{}, isUsd=s.unit==="usd";
-    $("sources").textContent="数据源："+s.sources.map(function(x){
-      return x[0]+" "+x[1]}).join(" · ")+" · 只读本地日志";
+    var srcAll=s.sources||[], srcHit=srcAll.filter(function(x){return x[1]>0}),
+        srcGap=srcAll.filter(function(x){return x[1]===0});
+    // 支持档位由后端给出：实测 = 本机有真实日志并核对过总量，测试 = 按公开格式实现且有测试
+    $("sources").textContent="数据源："+(srcHit.length?srcHit.map(function(x){
+      return x[0]+"（"+(x[2]||"预留")+"）"+x[1]}).join(" · "):"暂未发现")
+      +(srcGap.length?" · 未发现："+srcGap.map(function(x){
+        return x[0]+"（"+(x[2]||"预留")+"）"}).join("、"):"")
+      +" · 只读本地日志";
     $("tTotal").textContent=isUsd?usd(s.total_usd):fmt(t.total);
     $("tTotalN").textContent=isUsd?("Token "+fmt(t.total)+" · 积分 "+Number(s.total_credit||0).toFixed(1)):
       ("缓存 "+fmt(t.cached_in)+" · 输出 "+fmt(t.out));
@@ -767,11 +828,133 @@ body.cozy .days{padding:0 16px}
     $("days").innerHTML=days.map(function(d,i){
       return (i%5===0||i===days.length-1)?'<span>'+esc(d.date.slice(5))+'</span>':'<span></span>'}).join("");
 
+    renderActivity(s.activity);
+
     var warn=s.last_error?'<span class="warn">扫描异常，详见后台</span> ':'';
     $("foot").innerHTML=warn+"版本 "+esc(s.version||"")+" · 记录 "+Number(s.records||0).toLocaleString()+
       " · 去重跳过 "+Number(s.duplicates||0)+" · 刷新间隔 "+Number(s.interval||2)+" 秒 · "+
       "费用为公开 API 目录价估算，日志自带成本时优先；未定价显示 --。"+
       (s.db_path?" · 本地库 "+esc(s.db_path):"");
+  }
+  // ---- 全年活动热力图：最近 12 个自然月，周一起列，同色系五档平滑渐变 ----
+  var HM_MS=86400000;
+  function hmNum(s){var p=s.split("-");return Date.UTC(+p[0],+p[1]-1,+p[2])}
+  function hmStr(n){var d=new Date(n);
+    return d.getUTCFullYear()+"-"+("0"+(d.getUTCMonth()+1)).slice(-2)+"-"+
+      ("0"+d.getUTCDate()).slice(-2)}
+  function hmTipFill(ds,rec){
+    var wd="日一二三四五六"[new Date(hmNum(ds)).getUTCDay()];
+    var out="<b>"+esc(ds)+" 周"+wd+"</b>";
+    if(!rec)out+="<br><span class='tk'>当天无记录</span>";
+    else out+="<br>总量 <b>"+fmt(rec.total)+"</b>"+
+      "<br><span class='tk'>缓存</span> "+fmt(rec.cached_in)+
+      " · <span class='tk'>未缓存</span> "+fmt(rec.uncached_in)+
+      " · <span class='tk'>输出</span> "+fmt(rec.out)+
+      "<br><span class='tk'>请求</span> "+Number(rec.requests||0)+
+      " · <span class='tk'>记录</span> "+Number(rec.records||0);
+    return out;
+  }
+  // 最近一整年：今天往前推一年再 +1 天；区间跨闰年时自然得到 366 天。
+  function hmYearStart(end){
+    var d=new Date(end);
+    return Date.UTC(d.getUTCFullYear()-1,d.getUTCMonth(),d.getUTCDate())+HM_MS;
+  }
+  // 按可用宽度反算格子尺寸：左对齐铺满整行，格子保持正方形。
+  function hmLayout(cols){
+    if(!cols||cols<1)return;
+    var grid=$("hmGrid");
+    if(!grid)return;
+    var wrap=grid.parentNode;
+    var avail=Math.max(240,(wrap?wrap.clientWidth:680)-24);
+    var gap=avail<520?3:4;
+    // 用小数尺寸而不是取整：取整会在右侧留几十像素空隙，铺不满。
+    var cell=(avail-gap*(cols-1))/cols;
+    if(cell<6)cell=6;
+    if(cell>40)cell=40;
+    cell=Math.round(cell*100)/100;
+    var set=function(el){
+      el.style.setProperty("--hm-cell",cell+"px");
+      el.style.setProperty("--hm-gap",gap+"px");
+    };
+    set(grid);set($("hmMonths"));
+  }
+  function hmCols(){
+    var g=$("hmGrid");
+    return g&&g.children.length?Math.ceil(g.children.length/7):0;
+  }
+  // 快照每 2 秒推一次，但热力图数据多数时候不变：用签名挡掉重复的
+  // 371 格 DOM 重建，只有日期/天数/合计真变了才重绘。
+  var hmSig="";
+  function renderActivity(act){
+    var grid=$("hmGrid"),mons=$("hmMonths"),tip=$("hmTip");
+    if(!act||!act.end){
+      grid.innerHTML='<div class="empty">统计数据未就绪</div>';mons.innerHTML="";
+      $("hmMeta").textContent="";hmSig="";return;
+    }
+    var end=hmNum(act.end),start=hmYearStart(end),byDate={},i;
+    var days=act.days||[],sum=0;
+    for(i=0;i<days.length;i++){byDate[days[i].date]=days[i];sum+=days[i].total}
+    var sig=act.end+"|"+days.length+"|"+sum;
+    if(sig===hmSig)return;
+    hmSig=sig;
+    // 首列对齐到 start 所在周的周一，保证 7 行固定对应周一到周日。
+    var gridStart=start-((new Date(start).getUTCDay()+6)%7)*HM_MS;
+    var cols=Math.ceil((end-gridStart+HM_MS)/(7*HM_MS));
+    hmLayout(cols);
+    var cells=[],vals=[],labels=[],active=0,peak=0,w,d;
+    for(w=0;w<cols;w++){
+      var label="";
+      for(d=0;d<7;d++){
+        var tt=gridStart+(w*7+d)*HM_MS;
+        if(tt<start||tt>end){cells.push(null);continue}
+        var dt=new Date(tt),ds=hmStr(tt),rec=byDate[ds];
+        if(dt.getUTCDate()===1||(w===0&&label===""))label=(dt.getUTCMonth()+1)+"月";
+        var v=rec?rec.total:0;
+        if(v>0){active++;if(v>peak)peak=v;vals.push(v)}
+        cells.push({ds:ds,v:v});
+      }
+      labels.push(label);
+    }
+    vals.sort(function(a,b){return a-b});
+    var q=function(p){
+      return vals.length?vals[Math.min(vals.length-1,Math.floor((vals.length-1)*p))]:0};
+    var th=[q(0.25),q(0.5),q(0.75),q(0.92)];
+    var lv=function(v){if(!v)return 0;var n=0;while(n<4&&v>th[n])n++;return n+1};
+    var html=new Array(cells.length);
+    for(var i=0;i<cells.length;i++){
+      var c=cells[i];
+      if(!c){html[i]='<i class="hmc void"></i>';continue}
+      var l=lv(c.v);
+      html[i]='<i class="hmc'+(l?" lv"+l:"")+'" data-d="'+c.ds+'"></i>';
+    }
+    grid.innerHTML=html.join("");
+    mons.innerHTML=labels.map(function(l){return "<span>"+l+"</span>"}).join("");
+    $("hmMeta").textContent="最近一年 · 有用量 "+active+" 天 · 单日峰值 "+fmt(peak);
+    // 悬停：事件委托 + rAF 合并定位写入；尺寸只在换格子时量一次，
+    // 移动过程中不再读取布局，避免每帧强制重排。
+    var raf=0,px=0,py=0,shown=false,tw=0,th=0;
+    var place=function(){
+      raf=0;
+      if(!shown)return;
+      var left=Math.max(8,Math.min(window.innerWidth-tw-8,px-tw/2));
+      var top=py-th-12;
+      if(top<8)top=py+18;
+      tip.style.transform="translate3d("+left+"px,"+top+"px,0)";
+    };
+    grid.onmouseover=function(e){
+      var c=e.target&&e.target.closest?e.target.closest(".hmc"):null;
+      if(!c||c.classList.contains("void")){shown=false;tip.style.opacity=0;return}
+      tip.innerHTML=hmTipFill(c.dataset.d,byDate[c.dataset.d]);
+      shown=true;tip.style.opacity=1;
+      var r=tip.getBoundingClientRect();tw=r.width;th=r.height;
+      px=e.clientX;py=e.clientY;place();
+    };
+    grid.onmousemove=function(e){
+      if(!shown)return;
+      px=e.clientX;py=e.clientY;
+      if(!raf)raf=requestAnimationFrame(place);
+    };
+    grid.onmouseleave=function(){shown=false;tip.style.opacity=0};
   }
   function heartbeat(s){
     var txt="实时 · "+s.generated_at+" 刷新";
@@ -847,8 +1030,13 @@ body.cozy .days{padding:0 16px}
         $("dot").className="dot err"})
       .finally(function(){state.busy=false;clearTimeout(state.timer);
         if(state.pending){state.pending=false;load(true,true)}
-        else state.timer=setTimeout(function(){load(false)},2000)});
+        // 窗口被遮挡或最小化时拉长轮询间隔，省掉看不见的绘制与请求；
+        // 恢复可见立刻补一次刷新，数据不会陈旧。
+        else state.timer=setTimeout(function(){load(false)},document.hidden?15000:2000)});
   }
+  document.addEventListener("visibilitychange",function(){
+    if(!document.hidden){clearTimeout(state.timer);load(false,true)}
+  });
   function applyPos(pos){
     var win=$("compactWin"),p=snapPos(pos);
     win.style.left=p.x+"px";win.style.top=p.y+"px";
@@ -870,7 +1058,11 @@ body.cozy .days{padding:0 16px}
     var win=$("compactWin"),head=$("compactHead"),dragging=false,sx=0,sy=0,ox=0,oy=0;
     head.addEventListener("pointerdown",function(e){
       if(e.target.closest("button"))return;
-      if(document.body.classList.contains("oswin"))return; // 桌面版用系统标题栏拖动
+      // 无边框桌面窗口：交回系统拖动，页面内不再自己移动卡片。
+      if(document.body.classList.contains("oswin")){
+        fetch("/api/ui/drag",{method:"POST",body:"{}"});
+        return;
+      }
       dragging=true;win.classList.remove("snap");sx=e.clientX;sy=e.clientY;
       var r=win.getBoundingClientRect();ox=r.left;oy=r.top;
       head.setPointerCapture(e.pointerId);
@@ -1176,14 +1368,48 @@ body.cozy .days{padding:0 16px}
   function loadLocalPrefs(){
     var raw=null;
     try{raw=JSON.parse(localStorage.getItem("tt_prefs")||"null")}catch(e){raw=null}
-    applyAlpha(raw&&raw.alpha!=null?raw.alpha:.88,false);
+    applyAlpha(raw&&raw.alpha!=null?raw.alpha:.95,false);
     applyDensity(raw&&raw.density?raw.density:"compact");
     applyWorkspaces(raw&&Array.isArray(raw.workspaces)?raw.workspaces:[]);
     applyArchiveDir(raw&&raw.archive_dir!=null?raw.archive_dir:"");
   }
   $("compactOpen").addEventListener("click",function(){setCompact(true)});
   $("compactBack").addEventListener("click",function(){setCompact(false)});
+  // 无边框窗口：顶栏拖动、× 关闭、四边/四角交给系统缩放。浏览器里不介入。
+  function initWindowChrome(){
+    if(!document.body.classList.contains("oswin"))return;
+    var drag=document.querySelector(".bar");
+    if(drag)drag.addEventListener("pointerdown",function(e){
+      if(e.button!==0)return;
+      if(e.target.closest("button,a,input,select,label"))return;
+      fetch("/api/ui/drag",{method:"POST",body:"{}"});
+    });
+    ["winClose","compactClose"].forEach(function(id){
+      var b=$(id);
+      if(b)b.addEventListener("click",function(){fetch("/api/ui/close",{method:"POST",body:"{}"})});
+    });
+    // 边缘 5px 内按下即交回系统缩放，保持无边框窗口仍可拉伸。
+    document.addEventListener("pointerdown",function(e){
+      if(e.button!==0)return;
+      var w=window.innerWidth,h=window.innerHeight,x=e.clientX,y=e.clientY;
+      var L=x<=5,R=x>=w-5,T=y<=5,B=y>=h-5,d=0;
+      if(T&&L)d=13;else if(T&&R)d=14;else if(B&&L)d=16;else if(B&&R)d=17;
+      else if(L)d=10;else if(R)d=11;else if(T)d=12;else if(B)d=15;
+      if(!d)return;
+      e.preventDefault();
+      fetch("/api/ui/resize?d="+d,{method:"POST",body:"{}"});
+    },true);
+  }
   initDrag();
+  initWindowChrome();
+  // 窗口宽度变化时重算热力图格子尺寸，保持整行铺满且格子为正方形。
+  (function(){
+    var t=0;
+    window.addEventListener("resize",function(){
+      clearTimeout(t);
+      t=setTimeout(function(){hmLayout(hmCols())},80);
+    });
+  })();
   bindExpand($("rows"));
   bindExpand($("compactRows"));
   $("settingsToggle").addEventListener("click",function(){

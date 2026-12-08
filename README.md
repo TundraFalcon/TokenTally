@@ -2,10 +2,6 @@
 
 本地优先的多 AI 平台用量与费用账本。扫描本机 AI 工具的会话日志，把 Token 消耗、缓存命中、请求次数和估算费用汇总成一块实时面板。所有记录只保存在本地单个 `tokentally.jsonl`，支持片段导出、整库合并与分段导入，迁移和备份不依赖云端。
 
-![TokenTally 用量面板](docs/images/dashboard.png)
-
-> 截图使用脱敏的演示数据，不代表任何真实账户用量。
-
 ## 功能
 
 - **多平台汇总**：当前支持 Codex 与 WorkBuddy，按统一记录口径合并展示。
@@ -67,9 +63,8 @@ pwsh -File tools/package_native.ps1
 | `src/` | Python 兼容实现 |
 | `templates/webui/` | 单文件 WebUI 模板 |
 | `tools/` | 图标生成、打包与构建守卫 |
-| `docs/` | 设计、规范、开发日志与验收记录 |
 | `tests/` | Python 回归测试 |
 
 ## 版本
 
-当前版本 v0.9.0，版本历史见 [`docs/CHANGELOG.md`](docs/CHANGELOG.md)。
+当前版本 v0.9.0。

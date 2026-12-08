@@ -108,6 +108,13 @@ fn state_path(db: &Path) -> PathBuf {
     sidecar_path(db, "state.json")
 }
 
+/// 基准测试用：清掉库与全部旁挂状态，让下一次扫描回到冷启动全量。
+pub fn bench_reset(db: &Path) {
+    for p in [db.to_path_buf(), state_path(db), cutoff_path(db)] {
+        let _ = fs::remove_file(p);
+    }
+}
+
 fn sidecar_path(db: &Path, suffix: &str) -> PathBuf {
     let mut name = db.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
     name.push('.');
@@ -119,13 +126,6 @@ fn mtime_secs(path: &str) -> u64 {
     std::fs::metadata(path)
         .and_then(|m| m.modified())
         .ok()
-/// 基准测试用：清掉库与全部旁挂状态，让下一次扫描回到冷启动全量。
-pub fn bench_reset(db: &Path) {
-    for p in [db.to_path_buf(), state_path(db), cutoff_path(db)] {
-        let _ = fs::remove_file(p);
-    }
-}
-
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|d| d.as_secs())
         .unwrap_or(0)
@@ -190,17 +190,6 @@ struct FileCursor {
     lines: i64,
 }
 
-pub struct Live {
-    conf: Config,
-    pub db_path: PathBuf,
-    files: BTreeMap<String, Vec<String>>,
-    files_at: f64,
-    cursors: HashMap<String, FileCursor>,
-    codex_states: HashMap<String, CodexState>,
-    wb_states: HashMap<String, WbState>,
-    claude_states: HashMap<String, ClaudeState>,
-    gemini_states: HashMap<String, GeminiState>,
-    qwen_states: HashMap<String, ClaudeState>,
 /// 首扫（还没有游标）的文件彼此独立：每个文件的状态都从空开始，
 /// 因此可以按文件切分到多个线程并行解析，再回到主线程串行并库。
 /// 去重顺序、落盘顺序与串行版本一致，只是把解析的 CPU 时间摊到多核。
@@ -309,6 +298,17 @@ fn run_jobs_parallel(jobs: &[ScanJob]) -> Vec<(Vec<Record>, Vec<u8>, i64)> {
         .collect()
 }
 
+pub struct Live {
+    conf: Config,
+    pub db_path: PathBuf,
+    files: BTreeMap<String, Vec<String>>,
+    files_at: f64,
+    cursors: HashMap<String, FileCursor>,
+    codex_states: HashMap<String, CodexState>,
+    wb_states: HashMap<String, WbState>,
+    claude_states: HashMap<String, ClaudeState>,
+    gemini_states: HashMap<String, GeminiState>,
+    qwen_states: HashMap<String, ClaudeState>,
     /// Aider 的 analytics 里模型名只在 cli session 事件出现，按文件记住上一次
     aider_models: HashMap<String, Option<String>>,
     by_file: HashMap<String, HashSet<String>>,
@@ -601,17 +601,6 @@ impl Live {
             );
         }
 
-        for (platform, paths) in &files {
-            let Some(spec) = specs.get(platform) else {
-                continue;
-            };
-            let _ = spec;
-            if !adapters::is_known_platform(platform) {
-                continue;
-            }
-            for path in paths {
-                let Ok(meta) = fs::metadata(path) else { continue };
-                let size = meta.len();
         // 首扫文件并行解析：冷启动时几十个文件逐个读+解析是主要耗时，
         // 文件之间没有共享状态，按文件分片到多核能直接压缩墙钟时间。
         let mut jobs: Vec<ScanJob> = Vec::new();
@@ -659,6 +648,20 @@ impl Live {
             }
         }
 
+        for (platform, paths) in &files {
+            let Some(spec) = specs.get(platform) else {
+                continue;
+            };
+            let _ = spec;
+            if !adapters::is_known_platform(platform) {
+                continue;
+            }
+            for path in paths {
+                if done.contains(path) {
+                    continue;
+                }
+                let Ok(meta) = fs::metadata(path) else { continue };
+                let size = meta.len();
                 let cursor = self.cursors.entry(path.clone()).or_insert(FileCursor {
                     offset: 0,
                     carry: Vec::new(),
@@ -668,9 +671,6 @@ impl Live {
                     let fps = self.by_file.remove(path).unwrap_or_default();
                     let mut drop_n = 0;
                     for fp in &fps {
-                if done.contains(path) {
-                    continue;
-                }
                         if self.records.remove(fp).is_some() {
                             drop_n += 1;
                         }
@@ -752,6 +752,10 @@ impl Live {
                         new_carry.extend_from_slice(&data[pos + 1..]);
                         pos + 1
                     }
+                    None => 0,
+                };
+                if cut.is_none() {
+                    new_carry = std::mem::take(&mut data);
                 }
                 let head = String::from_utf8_lossy(&data[..head_end]);
                 let line_refs: Vec<&str> = head.split('\n').filter(|s| !s.is_empty()).collect();
@@ -764,10 +768,6 @@ impl Live {
                     adapters::parse_claude(path, &line_refs, st, start_line)
                 } else if platform == QWEN {
                     let st = self.qwen_states.entry(path.clone()).or_default();
-                    None => 0,
-                };
-                if cut.is_none() {
-                    new_carry = std::mem::take(&mut data);
                     adapters::parse_qwen(path, &line_refs, st, start_line)
                 } else if platform == AIDER {
                     let model = self.aider_models.entry(path.clone()).or_insert(None);

@@ -176,6 +176,15 @@ fn as_i64(v: Option<&Value>) -> i64 {
     }
 }
 
+static NULL_VALUE: Value = Value::Null;
+
+/// 取子节点而不深拷贝整棵子树。日志行里的 payload / message / providerData
+/// 往往带着整段对话正文，克隆一份 Value 树是解析阶段最主要的额外分配。
+#[inline]
+fn sub<'a>(v: &'a Value, key: &str) -> &'a Value {
+    v.get(key).unwrap_or(&NULL_VALUE)
+}
+
 fn as_f64(v: Option<&Value>) -> f64 {
     match v {
         Some(Value::Number(n)) => n.as_f64().unwrap_or(0.0),
@@ -204,7 +213,7 @@ pub fn parse_codex(
             continue;
         };
         let kind = v.get("type").and_then(|x| x.as_str()).unwrap_or("");
-        let payload = v.get("payload").cloned().unwrap_or(Value::Null);
+        let payload = sub(&v, "payload");
         if kind == "turn_context" {
             let tid = payload
                 .get("turn_id")
@@ -227,7 +236,7 @@ pub fn parse_codex(
                 }
             }
         } else if kind == "token_usage_record" {
-            let usage = payload.get("usage").cloned().unwrap_or(Value::Null);
+            let usage = sub(payload, "usage");
             let tid = payload.get("turn_id").and_then(|x| x.as_str()).unwrap_or("");
             let model = st
                 .turn_model
@@ -308,7 +317,7 @@ pub fn parse_workbuddy(
         let Ok(v) = serde_json::from_str::<Value>(line) else {
             continue;
         };
-        let pd = v.get("providerData").cloned().unwrap_or(Value::Null);
+        let pd = sub(&v, "providerData");
         let Some(usage) = pd.get("usage") else { continue };
         if !usage.is_object() {
             continue;
@@ -331,7 +340,7 @@ pub fn parse_workbuddy(
         }
         let ts_sec = ts_raw / 1000.0;
         let date = timeutil::date_of(ts_sec);
-        let raw = pd.get("rawUsage").cloned().unwrap_or(Value::Null);
+        let raw = sub(pd, "rawUsage");
         let credit = as_f64(raw.get("credit"));
         let logged_usd = raw
             .get("opencode")
@@ -414,7 +423,7 @@ pub fn parse_claude(
         if v.get("type").and_then(|x| x.as_str()) != Some("assistant") {
             continue;
         }
-        let msg = v.get("message").cloned().unwrap_or(Value::Null);
+        let msg = sub(&v, "message");
         let Some(usage) = msg.get("usage").filter(|u| u.is_object()) else {
             continue;
         };
@@ -847,11 +856,11 @@ pub fn parse_qwen(
             continue;
         };
         let ty = v.get("type").and_then(|x| x.as_str()).unwrap_or("");
-        let usage = v.get("usageMetadata").cloned().unwrap_or(Value::Null);
+        let usage = sub(&v, "usageMetadata");
         if !usage.is_object() {
             continue;
         }
-        let msg = v.get("message").cloned().unwrap_or(Value::Null);
+        let msg = sub(&v, "message");
         let role = msg.get("role").and_then(|x| x.as_str()).unwrap_or("");
         if ty != "assistant" && role != "model" {
             continue;
@@ -1019,8 +1028,8 @@ fn cline_context(path: &str) -> (String, String) {
                 }
             }
             if project.is_none() {
-                let content = m.get("content").cloned().unwrap_or(Value::Null);
-                let first_text = match &content {
+                let content = sub(m, "content");
+                let first_text = match content {
                     Value::String(s) => Some(s.clone()),
                     Value::Array(parts) => parts
                         .iter()
@@ -1074,7 +1083,7 @@ pub fn parse_aider(path: &str, lines: &[&str], state_model: &mut Option<String>)
             continue;
         };
         let event = v.get("event").and_then(|x| x.as_str()).unwrap_or("");
-        let props = v.get("properties").cloned().unwrap_or(Value::Null);
+        let props = sub(&v, "properties");
         if event == "cli session" {
             if let Some(m) = props.get("main_model").and_then(|x| x.as_str()) {
                 if !m.is_empty() {

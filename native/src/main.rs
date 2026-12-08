@@ -205,6 +205,89 @@ mod database_path_tests {
     }
 }
 
+/// 扫描性能基准：每轮清空本地库与旁挂状态，做一次冷启动全量扫描，
+/// 紧接着再做一次增量扫描。结果同时写文件（GUI 子系统下 stdout 不可见）。
+fn cmd_bench(rounds: usize, db: PathBuf) -> i32 {
+    let rounds = rounds.max(1);
+    let out_path = db.with_extension("bench.json");
+    let mut full: Vec<f64> = Vec::with_capacity(rounds);
+    let mut incr: Vec<f64> = Vec::with_capacity(rounds);
+    let mut append_ms: Vec<f64> = Vec::with_capacity(rounds);
+    let mut snap_ms: Vec<f64> = Vec::with_capacity(rounds);
+    let mut records = 0usize;
+    let mut files = 0usize;
+    let mut tokens = 0i64;
+    for _ in 0..rounds {
+        store::bench_reset(&db);
+        let conf = config::load_config();
+        let mut live = Live::new(conf, db.clone());
+        let t0 = std::time::Instant::now();
+        let (added, _removed) = live.scan();
+        full.push(t0.elapsed().as_secs_f64() * 1000.0);
+        let t1 = std::time::Instant::now();
+        let _ = live.scan();
+        incr.push(t1.elapsed().as_secs_f64() * 1000.0);
+        // 面板快照（含筛选、分桶、12 个月热力图）：每次前端刷新都要跑一遍
+        let t_snap = std::time::Instant::now();
+        let _ = live.snapshot(&Query::default());
+        snap_ms.push(t_snap.elapsed().as_secs_f64() * 1000.0);
+        records = live.record_count();
+        files = live.file_status().iter().map(|(_, n, _)| n).sum();
+        tokens = live.records().iter().map(|r| r.total()).sum();
+        // 落盘序列化单独计时：相当于把内存表重新写一遍
+        let rows: Vec<Record> = live.records().into_iter().cloned().collect();
+        let tmp = db.with_extension("append.jsonl");
+        let _ = std::fs::remove_file(&tmp);
+        let t2 = std::time::Instant::now();
+        store::append_records(&tmp, &rows);
+        append_ms.push(t2.elapsed().as_secs_f64() * 1000.0);
+        let _ = std::fs::remove_file(&tmp);
+        if added < 0 {
+            records = 0;
+        }
+    }
+    // 热启动：库已存在时的加载耗时
+    let t3 = std::time::Instant::now();
+    let warm = Live::new(config::load_config(), db.clone());
+    let warm_ms = t3.elapsed().as_secs_f64() * 1000.0;
+    let warm_records = warm.record_count();
+    let median = |v: &mut Vec<f64>| -> f64 {
+        v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        if v.is_empty() {
+            0.0
+        } else {
+            v[v.len() / 2]
+        }
+    };
+    let report = json!({
+        "version": VERSION,
+        "rounds": rounds,
+        "records": records,
+        "files": files,
+        "tokens": tokens,
+        "full_ms": full,
+        "incr_ms": incr,
+        "append_ms": append_ms,
+        "snapshot_ms": snap_ms,
+        "median_full_ms": median(&mut full.clone()),
+        "median_incr_ms": median(&mut incr.clone()),
+        "median_append_ms": median(&mut append_ms.clone()),
+        "median_snapshot_ms": median(&mut snap_ms.clone()),
+        "min_full_ms": full.iter().cloned().fold(f64::MAX, f64::min),
+        "warm_ms": warm_ms,
+        "warm_records": warm_records,
+        "records_per_sec": if full.is_empty() || full[0] <= 0.0 { 0.0 } else {
+            (records as f64) / (full[0] / 1000.0)
+        },
+    });
+    let text = serde_json::to_string_pretty(&report).unwrap_or_default();
+    let _ = std::fs::write(&out_path, &text);
+    println!("{}", text);
+    let _ = std::fs::remove_file(&db);
+    store::bench_reset(&db);
+    0
+}
+
 fn cmd_selftest() -> i32 {
     let html = config::APP_HTML;
     let mut checks = serde_json::Map::new();
@@ -363,6 +446,18 @@ fn main() {
     }
     if has("--selftest") {
         std::process::exit(cmd_selftest());
+    }
+    if has("--bench") {
+        let rounds = args
+            .iter()
+            .position(|a| a == "--bench")
+            .and_then(|i| args.get(i + 1))
+            .and_then(|s| s.parse::<usize>().ok())
+            .unwrap_or(5);
+        let db = value_of("--database").map(PathBuf::from).unwrap_or_else(|| {
+            std::env::temp_dir().join(format!("tt-bench-{}.jsonl", std::process::id()))
+        });
+        std::process::exit(cmd_bench(rounds, db));
     }
     if has("--check") || has("--dump") {
         let conf = config::load_config();

@@ -42,6 +42,11 @@
 - 构建：非 ASCII 路径导致 GNU ld 找不到 sysroot 与 `dlltool`，创建 `D:\rsys` 指向工具链的 junction 并用 `RUSTFLAGS=--sysroot=D:\rsys`，再把 MinGW `bin` 加进 PATH 才编过；这是本机环境问题，不是代码问题。
 - 验收：`cargo test --offline --locked` 25 项通过（新增 `dsh_usage_split_and_cache_hit`、`dsh_zstd_multi_frame_decode`）；Python `unittest` 23 项通过；真实扫描 `sources` 出现 `DeepSeek Harness 3 实测`，入库 2 条、合计 12958 token，`unpriced_models` 为 0（`deepseek-flash` 价目命中）。
 
+- 目标：真机日志长到 93 MB / 5300 条，冷启动扫描 618 ms，面板首屏偏慢。先加 `--bench N` 分段计时（冷扫/增量/落盘/快照/热启动），避免凭感觉改代码。
+- 结论与改动：① 落盘序列化 187 ms 是最大单点——`append_records` 先 `to_json()` 建 Value 树再序列化，改为 `Record::write_json_line` 直接拼字节（键序与 BTreeMap 一致、转义与 serde_json 一致），并加逐字节等价比对测试；② 解析阶段 `payload`/`message`/`providerData` 的 `.cloned()` 都是整棵子树深拷贝，改成借用；③ 扫描的行切片从「每行 `to_string` 再取 `&str`」改为直接借用缓冲区，省 22k 次分配；④ 首扫按文件并行（文件间无共享状态，state 从空开始即正确），按体积降序动态取任务，`available_parallelism` 上限 16；⑤ `opt-level` 从 `z` 调 `s`——实测冷扫 339 → 263 ms，exe 1.25 → 1.38 MB，换 22% 速度只多 138 KB，值。
+- 边界：落盘 125 ms 已接近磁盘下界（同目录写 14 MB 裸测 487 ms），再优化只能改格式，会破坏 Python 版兼容，不做。增量扫描 10 ms、热启动 32 ms、面板快照 8 ms 都在可接受范围。
+- 验收：`cargo test --release` 26 项全过（新增 `json_line_matches_value_serialisation` 逐字节比对）；Python 23 项全过；并行与串行（`TOKENTALLY_SERIAL=1`）同批日志结果完全一致（5312 条 / 612,131,607 token）；真机 `--dump` 八平台档位正常，带 `DSH_HOME` 时 DSH 3 文件 2 条 12958 token 不变。
+
 ## 2026-11-24
 
 - v0.9.0：首次桌面启动先确保本地库可用并扫描，之后一次性弹窗展示新增条数与实际路径；默认库位于 exe 同级。设置内新增完整 `.jsonl` 路径切换与恢复默认；已有目标按 fingerprint 合并，原库及其数据保留。`GET /api/ui/load_settings` 与 `/api/data/info` 回报当前实际路径。
@@ -170,6 +175,16 @@
 - 实例状态：纯 CLI 草稿阶段，无 GUI 实例。
 
 ## 设计章节
+
+### §16 为什么扫描并行以「文件」为最小粒度、以「体积降序」排队
+
+扫描的瓶颈不是「一条日志一行」，而是「一个文件一份独立上下文」。同一个文件内部，Codex 依赖 `turn_context` 给出的模型与项目、WorkBuddy 依赖文件级项目名、Aider 依赖前序 `cli session` 事件，行与行之间有先后依赖，拆行块并行就必须复制这些上下文并在合并时重新去重，容易把「同一条请求记两次」的坑重新引入。文件之间则完全没有共享状态：每个文件的 state 独立、指纹包含文件绝对路径，天然可以并行。
+
+于是并行只在「首扫」发生——此时所有文件的 state 都从空开始，串行版本也是从空开始，结果必然一致。增量扫描继续走串行路径，因为一次增量往往只涉及一两个文件，并行反而多付线程创建成本。
+
+调度上按文件体积从大到小排序后让线程动态抢任务。日志文件体积分布极不均匀（本机最大的 WorkBuddy 会话 27 MB，其余多在 1 MB 上下），静态切分会让收到大文件的那个线程成为唯一的关键路径；降序 + 动态取任务相当于最长任务优先（LPT）调度，实测冷扫从 362 ms 降到 294 ms（落盘优化前）。
+
+保留 `TOKENTALLY_SERIAL=1` 降级开关：出现「并行结果与串行不一致」的怀疑时，一条命令就能做 A/B，不用重新编译。
 
 ### §15 为何 DSH 日志必须逐帧解压
 

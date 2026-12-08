@@ -12,7 +12,7 @@ tao = "0.30"
 ruzstd = "0.9.1"
 
 [profile.release]
-opt-level = "z"
+opt-level = "s"
 lto = true
 codegen-units = 1
 panic = "abort"

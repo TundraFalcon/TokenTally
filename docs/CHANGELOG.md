@@ -10,6 +10,8 @@
 - **价目补齐**：新增 24 个 Claude、19 个 Gemini、9 个 DeepSeek、22 个 Qwen、9 个 Kimi 模型单价（取自本机 cc-switch 价目表，百万 token 美元）。
 - **整文档日志**：Gemini 会话、Cline 任务、Qwen 早期 session、DeepSeek Harness 会话都按整份重解析，按 fingerprint 去重，不按字节偏移续读；DSH 的 `session.vN.jsonl.zstd` 是多帧拼接的 zstd 压缩体，新增纯 Rust 解帧层逐帧解压后再按行解析。
 - **未接**：Kimi CLI 的 `context.jsonl` 只记输入侧用量，输出侧在 `wire.jsonl` 且格式未核实。
+- **扫描提速（本机 93 MB / 5300 条日志实测 618 → 263 ms）**：首扫按文件动态分片并行（按体积从大到小排队，避免大文件落在最后一个线程），行切分改为零拷贝、解析不再深拷贝 `payload` / `message` / `providerData` 子树；落盘改为直接拼 JSON 行、跳过中间 `serde_json::Value` 树（落盘 187 → 125 ms）；`opt-level` 由 `z` 调整为 `s`（exe 1.25 → 1.38 MB）。设 `TOKENTALLY_SERIAL=1` 可回退单线程解析用于排查。
+- **新增性能基准**：`--bench N` 输出冷扫、增量、落盘、快照、热启动的分段耗时，便于回归比对。
 
 ## v0.11.0 (2026-12-08)
 

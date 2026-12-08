@@ -1,11 +1,11 @@
-//! 平台适配器：Codex、WorkBuddy、Claude Code 与 Gemini CLI 的日志解析。
+//! 平台适配器：Codex、WorkBuddy、Claude Code、Gemini CLI、DeepSeek Harness 的日志解析。
 //!
 //! 全量与增量共用同一套行解析逻辑，fingerprint 算法与 Python 版完全一致，
 //! 因此新旧本地库可以互相读取、去重不重复。
 //!
-//! 支持状态（工程规范 §2 H）：Codex / WorkBuddy 为「已支持（实测）」；
-//! Claude Code 与 Gemini CLI 按公开日志格式实现并有测试覆盖，但本机无真实
-//! 日志、口径未校准，标「已支持（测试）」；其余平台为「预留」。
+//! 支持状态（工程规范 §2 H）：Codex / WorkBuddy / DeepSeek Harness 为「已支持（实测）」；
+//! Claude Code、Gemini CLI、Qwen Code、Cline、Aider 按公开日志格式实现并有测试覆盖，
+//! 但本机无真实日志、口径未校准，标「已支持（测试）」；其余平台为「预留」。
 
 use crate::discover::{abspath, project_from_cwd, project_from_file};
 use crate::record::Record;
@@ -21,17 +21,18 @@ pub const GEMINI: &str = "Gemini";
 pub const QWEN: &str = "Qwen Code";
 pub const CLINE: &str = "Cline";
 pub const AIDER: &str = "Aider";
+pub const DSH: &str = "DeepSeek Harness";
 
 /// 扫描器认识的平台；配置里出现未登记的名字时不会被扫描。
 pub fn is_known_platform(name: &str) -> bool {
-    [CODEX, WB, CLAUDE, GEMINI, QWEN, CLINE, AIDER].contains(&name)
+    [CODEX, WB, CLAUDE, GEMINI, QWEN, CLINE, AIDER, DSH].contains(&name)
 }
 
 /// 支持状态（工程规范 §2 H）：本机有真实日志并核对过总量的标「实测」，
 /// 按公开格式实现且有测试覆盖但无真机日志的标「测试」，其余为「预留」。
 pub fn support_tier(name: &str) -> &'static str {
     match name {
-        CODEX | WB => "实测",
+        CODEX | WB | DSH => "实测",
         CLAUDE | GEMINI | QWEN | CLINE | AIDER => "测试",
         _ => "预留",
     }
@@ -769,6 +770,59 @@ mod tests {
         assert_eq!(recs[0].project, "未归类");
     }
 
+    /// DSH 样本按 2026-12-08 真机日志（dsh 0.2.2-rc.5）构造：首行 header 给 cwd，
+    /// 两轮 assistant/message 给 usage，第二轮命中缓存——inputTokens 只剩未缓存部分。
+    #[test]
+    fn dsh_usage_split_and_cache_hit() {
+        let raw = [
+            r#"{"type":"session","version":4,"id":"session-5ca57d5e","createdAt":1796739676999,"cwd":"H:/TokenTally","isSeeded":false,"delegationDepth":0}"#,
+            r#"{"type":"turn/start","seq":1,"time":1796739677000,"data":{"turn":1}}"#,
+            r#"{"type":"assistant/message","seq":18,"time":1796739678226,"data":{"turn":1,"step":1,"message":{"role":"assistant","content":[{"type":"text","text":"收到"}],"id":"ad07ecc9","source":{"kind":"model","provider":"deepseek-official","model":"deepseek-flash"}},"usage":{"inputTokens":6472,"outputTokens":2,"cacheReadTokens":0,"cacheWriteTokens":0,"totalTokens":6474}}}"#,
+            r#"{"type":"assistant/message","seq":21,"time":1796739679000,"data":{"turn":2,"step":1,"message":{"role":"assistant","content":[{"type":"text","text":"好的"}],"id":"b1","source":{"kind":"model","provider":"deepseek-official","model":"deepseek-flash"}},"usage":{"inputTokens":210,"outputTokens":2,"cacheReadTokens":6272,"cacheWriteTokens":0,"totalTokens":6484}}}"#,
+        ]
+        .join("\n");
+        let recs = parse_dsh(
+            "D:/dsh/home/sessions/proj/session-5ca57d5e/session.v4.jsonl.zstd",
+            &raw,
+        );
+        assert_eq!(recs.len(), 2);
+        // 第一轮：全价输入，无缓存命中
+        assert_eq!(recs[0].uncached_in, 6472);
+        assert_eq!(recs[0].cached_in, 0);
+        assert_eq!(recs[0].out, 2);
+        assert_eq!(recs[0].requests, 1);
+        assert_eq!(recs[0].model, "deepseek-flash");
+        assert_eq!(recs[0].platform, DSH);
+        assert_eq!(recs[0].cwd, "H:/TokenTally");
+        // 第二轮：inputTokens 已是未缓存部分，缓存命中单列
+        assert_eq!(recs[1].uncached_in, 210);
+        assert_eq!(recs[1].cached_in, 6272);
+        assert_eq!(recs[1].out, 2);
+        // 两条总量等于 provider 直报 totalTokens 之和
+        let sum: i64 = recs.iter().map(|r| r.total()).sum();
+        assert_eq!(sum, 6474 + 6484);
+        // 指纹必须互不相同，否则整份重解析会被去重吞掉一条
+        assert_ne!(recs[0].fingerprint, recs[1].fingerprint);
+    }
+
+    /// DSH 日志是多帧拼接：单帧 EOF 不能当成文件结束，必须继续解下一帧。
+    #[test]
+    fn dsh_zstd_multi_frame_decode() {
+        use ruzstd::encoding::{compress_to_vec, CompressionLevel};
+        let a: &[u8] = b"{\"type\":\"session\"}\n";
+        let b: &[u8] = b"{\"type\":\"assistant/message\"}\n";
+        let mut joined = Vec::new();
+        joined.extend_from_slice(&compress_to_vec(a, CompressionLevel::Uncompressed));
+        joined.extend_from_slice(&compress_to_vec(b, CompressionLevel::Uncompressed));
+        let out = decode_zstd_frames(&joined).expect("two frames decode");
+        assert_eq!(out, b"{\"type\":\"session\"}\n{\"type\":\"assistant/message\"}\n".to_vec());
+        // 单帧同样可解
+        let one = compress_to_vec(a, CompressionLevel::Uncompressed);
+        assert_eq!(decode_zstd_frames(&one).unwrap(), a.to_vec());
+        // 非 zstd 数据必须报错，不能静默返回空
+        assert!(decode_zstd_frames(b"not zstd at all").is_err());
+    }
+
 
 // ================================================================ 追加平台
 
@@ -1070,6 +1124,127 @@ pub fn parse_aider(path: &str, lines: &[&str], state_model: &mut Option<String>)
             timestamp: epoch,
             credit: 0.0,
             logged_usd: as_f64(props.get("cost")),
+        });
+    }
+    out
+}
+
+/// DeepSeek Harness 的会话日志是若干**独立 zstd 帧**首尾相接的压缩体，解压后
+/// 才是 jsonl。`StreamingDecoder` 解完一帧就报 EOF，所以按帧循环：每轮解一帧，
+/// 用 `into_inner()` 拿回未消费的尾部，继续解下一帧。尾部撕裂（DSH 自己会修复）
+/// 时直接停下，已解出的部分照常返回。
+pub fn decode_zstd_frames(data: &[u8]) -> Result<Vec<u8>, String> {
+    use ruzstd::decoding::StreamingDecoder;
+    use std::io::Read;
+
+    let mut rest: &[u8] = data;
+    let mut out = Vec::new();
+    let mut frames = 0usize;
+    while !rest.is_empty() {
+        let before = rest.len();
+        let mut dec =
+            StreamingDecoder::new(rest).map_err(|e| format!("zstd 帧头解析失败：{e}"))?;
+        if let Err(e) = dec.read_to_end(&mut out) {
+            if frames == 0 {
+                return Err(format!("zstd 解压失败：{e}"));
+            }
+            break;
+        }
+        frames += 1;
+        let left = dec.into_inner();
+        // 解码器没有吃掉任何字节：说明剩下的是不完整帧，交给下次扫描。
+        if left.len() >= before {
+            break;
+        }
+        rest = left;
+    }
+    if frames == 0 {
+        return Err("没有可用的 zstd 帧".to_string());
+    }
+    Ok(out)
+}
+
+/// DeepSeek Harness：`$DSH_HOME/sessions/<projectKey>/<sessionId>/session.vN.jsonl.zstd`
+///
+/// 解压后首行是（不可变的）session header，带 `cwd`；之后每行一个
+/// `{type, seq, time, data}` 事件。用量只出现在 `assistant/message` 的
+/// `data.usage`，且是 provider 直报的原始值（实测字段）：
+/// `inputTokens` 为**未缓存**输入，`cacheReadTokens` / `cacheWriteTokens` 另计，
+/// `totalTokens = inputTokens + cacheReadTokens + cacheWriteTokens + outputTokens`。
+/// 缓存写入按输入价计费，因此并入 uncached，与 Claude 口径一致。
+pub fn parse_dsh(path: &str, text: &str) -> Vec<Record> {
+    let abs = abspath(std::path::Path::new(path));
+    let mut out = Vec::new();
+    let mut project = crate::discover::UNCLASSIFIED.to_string();
+    let mut cwd = String::new();
+    for (idx, line) in text.split('\n').enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        // 只关心 header 与带用量的事件行，其余行不做完整 JSON 解析。
+        if !line.contains("assistant/message") && !line.contains("\"session\"") {
+            continue;
+        }
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let ty = v.get("type").and_then(|x| x.as_str()).unwrap_or("");
+        if ty == "session" {
+            if let Some(c) = v.get("cwd").and_then(|x| x.as_str()) {
+                if !c.is_empty() {
+                    cwd = c.to_string();
+                    project = project_from_cwd(c);
+                }
+            }
+            continue;
+        }
+        if ty != "assistant/message" {
+            continue;
+        }
+        let Some(data) = v.get("data") else { continue };
+        let Some(usage) = data.get("usage") else { continue };
+        let uncached = as_i64(usage.get("inputTokens"));
+        let cache_read = as_i64(usage.get("cacheReadTokens"));
+        let cache_write = as_i64(usage.get("cacheWriteTokens"));
+        let out_tok = as_i64(usage.get("outputTokens"));
+        if uncached == 0 && cache_read == 0 && cache_write == 0 && out_tok == 0 {
+            continue;
+        }
+        let epoch = as_f64(v.get("time")) / 1000.0;
+        if epoch <= 0.0 {
+            continue;
+        }
+        let model = data
+            .get("message")
+            .and_then(|m| m.get("source"))
+            .and_then(|s| s.get("model"))
+            .and_then(|x| x.as_str())
+            .filter(|m| !m.is_empty())
+            .unwrap_or("deepseek")
+            .to_string();
+        let date = timeutil::date_of(epoch);
+        let line_no = (idx + 1) as i64;
+        let ln = line_no.to_string();
+        let u = (uncached + cache_write).to_string();
+        let c = cache_read.to_string();
+        let o = out_tok.to_string();
+        let fp = sha1_hex(&[DSH, &abs, &ln, &date, &model, &project, &u, &c, &o]);
+        out.push(Record {
+            date,
+            platform: DSH.to_string(),
+            model,
+            project: project.clone(),
+            cwd: if cwd.is_empty() { project.clone() } else { cwd.clone() },
+            requests: 1,
+            uncached_in: uncached + cache_write,
+            cached_in: cache_read,
+            out: out_tok,
+            source_file: abs.clone(),
+            line_no,
+            fingerprint: fp,
+            timestamp: epoch,
+            credit: 0.0,
+            logged_usd: 0.0,
         });
     }
     out

@@ -39,6 +39,11 @@
       "root": "~/.aider",
       "pattern": "analytics.jsonl",
       "enabled": true
+    },
+    "DeepSeek Harness": {
+      "root": "${DSH_HOME}/sessions;~/.dsh/sessions",
+      "pattern": "session*.jsonl.zstd",
+      "enabled": true
     }
   }
 }

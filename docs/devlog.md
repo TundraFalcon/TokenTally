@@ -36,6 +36,11 @@
 - 配置：`platforms.root` 支持 `;` 多根目录（VS Code / Insiders / Cursor 各自 globalStorage 是并列目录），`expand_home` 支持 `${APPDATA}` 占位。
 - 验收：`cargo test --offline --locked` 21 项通过（新增 Qwen / Cline / Aider 三项）。本机三个新平台均无数据，`sources` 0 文件。
 - Kimi 未接：`context.jsonl` 的 `_usage` 只有输入侧 `token_count`，输出侧在 `wire.jsonl` 且格式未核实；只记输入会把费用低估数倍，等真实样本再议。Aider 只接 analytics.jsonl，不做 `.aider.chat.history.md` 正则兜底。
+- v1.0.0 DSH 接入（实测）：用户追问 DeepSeek Harness 后确认 dsh 是真实平台，本地会话在 `$DSH_HOME/sessions/<projectKey>/<sessionId>/session.vN.jsonl.zstd`。本机原无 `~/.dsh`、无 npm 全局包、无桌面版，先装 Node 24（`D:\Tools\node24`，dsh 要求 ≥24.9，系统只有 22.23）与 dsh 0.2.2-rc.5（`D:\AI_Tools\04_AI工具链\dsh`，`DSH_HOME` 指同目录 `home`）。
+- 实测：DeepSeek key 首跑报 `QUOTA: Insufficient Balance`（余额 0.00），充值后 `dsh headless` 正常返回并写出 `session-5ca57d5e`；两轮 usage 为 6472/0/2 与 210/6272/2，合计 12958 = 6474 + 6484，与 provider 直报 `totalTokens` 完全一致，据此确认 `inputTokens` 是未缓存输入、缓存命中单列在 `cacheReadTokens`。
+- 实现：`adapters::decode_zstd_frames` 用 `ruzstd` 逐帧解压（`StreamingDecoder` 解完一帧即 EOF，靠 `into_inner()` 拿回尾部继续），`parse_dsh` 取 `assistant/message` 的 `data.usage`；`store.rs` 把 DSH 并入整文档重解析分支（二进制读 + 解帧，不走字节偏移）；`config.json` 注册 `${DSH_HOME}/sessions;~/.dsh/sessions`，`pattern` 为 `session*.jsonl.zstd`。
+- 构建：非 ASCII 路径导致 GNU ld 找不到 sysroot 与 `dlltool`，创建 `D:\rsys` 指向工具链的 junction 并用 `RUSTFLAGS=--sysroot=D:\rsys`，再把 MinGW `bin` 加进 PATH 才编过；这是本机环境问题，不是代码问题。
+- 验收：`cargo test --offline --locked` 25 项通过（新增 `dsh_usage_split_and_cache_hit`、`dsh_zstd_multi_frame_decode`）；Python `unittest` 23 项通过；真实扫描 `sources` 出现 `DeepSeek Harness 3 实测`，入库 2 条、合计 12958 token，`unpriced_models` 为 0（`deepseek-flash` 价目命中）。
 
 ## 2026-11-24
 
@@ -165,6 +170,11 @@
 - 实例状态：纯 CLI 草稿阶段，无 GUI 实例。
 
 ## 设计章节
+
+### §15 为何 DSH 日志必须逐帧解压
+
+dsh 的会话文件是**多个独立 zstd 帧首尾相接**，不是一条连续的 zstd 流。常规解压入口（`zlib.zstdDecompressSync`、`ruzstd::decoding::StreamingDecoder`）遇到第一个帧结束就返回 EOF，于是对整份文件解压只会拿到首行 header（约 300 字节），看起来就像「整个会话只有一行 header」，很容易被误判成空会话或损坏数据而做出错误处置。DSH 自己的会话迁移插件在 README 里专门警示过这个坑。
+正确做法是按帧循环：解一帧 → `into_inner()` 取回未消费的尾部 → 继续解下一帧，直到尾部为空或推进不动。尾部撕裂（进程被杀时最后一帧没写完）直接停下并保留已解内容，因为 DSH 下次启动会自行修复该尾帧。另一个诱惑是用帧魔数 `28 B5 2F FD` 扫描切帧，但魔数可能偶然出现在压缩数据内部；用「解码器实际消费了多少字节」定边界才是准确且不依赖启发式的。
 
 ### §13 为什么 Claude / Gemini 标「已支持（测试）」而不是「已实测」
 

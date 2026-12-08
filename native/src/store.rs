@@ -4,7 +4,8 @@
 //! 增量策略：按字节偏移只读新增部分，残留半行留到下次补齐；文件被截断则重头解析。
 
 use crate::adapters::{
-    self, ClaudeState, CodexState, GeminiState, WbState, AIDER, CLAUDE, CLINE, CODEX, GEMINI, QWEN, WB,
+    self, ClaudeState, CodexState, GeminiState, WbState, AIDER, CLAUDE, CLINE, CODEX, DSH, GEMINI,
+    QWEN, WB,
 };
 use crate::config::{load_pricing, Config, PlatformSpec};
 use crate::discover;
@@ -519,27 +520,38 @@ impl Live {
                 if size == cursor.offset && cursor.carry.is_empty() {
                     continue;
                 }
-                // 整文档型日志（Gemini 会话、Cline 任务、Qwen 早期 session.json）不能按
-                // 字节偏移续读，只会拿到半截 JSON；内容一变就整份重解析，靠 fingerprint 去重。
+                // 整文档型日志（Gemini 会话、Cline 任务、Qwen 早期 session.json、DSH 压缩会话）
+                // 不能按字节偏移续读，只会拿到半截 JSON 或半截压缩帧；内容一变就整份
+                // 重解析，靠 fingerprint 去重。
                 let whole_file = platform == GEMINI
                     || platform == CLINE
+                    || platform == DSH
                     || (platform == QWEN && path.ends_with(".json"));
                 if whole_file {
-                    let Ok(text) = fs::read_to_string(path) else { continue };
-                    let parsed = if platform == GEMINI {
-                        let st = self
-                            .gemini_states
-                            .entry(path.clone())
-                            .or_insert_with(GeminiState::default);
-                        adapters::parse_gemini(path, &text, st)
-                    } else if platform == QWEN {
-                        let st = self
-                            .gemini_states
-                            .entry(path.clone())
-                            .or_insert_with(GeminiState::default);
-                        adapters::parse_gemini_as(QWEN, path, &text, st)
+                    let parsed = if platform == DSH {
+                        let Ok(raw) = fs::read(path) else { continue };
+                        let Ok(bytes) = adapters::decode_zstd_frames(&raw) else {
+                            continue;
+                        };
+                        let text = String::from_utf8_lossy(&bytes);
+                        adapters::parse_dsh(path, &text)
                     } else {
-                        adapters::parse_cline(path, &text)
+                        let Ok(text) = fs::read_to_string(path) else { continue };
+                        if platform == GEMINI {
+                            let st = self
+                                .gemini_states
+                                .entry(path.clone())
+                                .or_insert_with(GeminiState::default);
+                            adapters::parse_gemini(path, &text, st)
+                        } else if platform == QWEN {
+                            let st = self
+                                .gemini_states
+                                .entry(path.clone())
+                                .or_insert_with(GeminiState::default);
+                            adapters::parse_gemini_as(QWEN, path, &text, st)
+                        } else {
+                            adapters::parse_cline(path, &text)
+                        }
                     };
                     if let Some(cur) = self.cursors.get_mut(path) {
                         cur.offset = size;

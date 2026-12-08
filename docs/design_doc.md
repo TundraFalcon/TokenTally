@@ -79,11 +79,11 @@
 | Cline | `<编辑器>/User/globalStorage/saoudrizwan.claude-dev/tasks/*/ui_messages.json` | **本机未安装 VS Code / Cursor** | v0.11.0 按公开格式实现，标「已支持（测试）」 |
 | Aider | `~/.aider/analytics.jsonl` | **本机未安装** | v0.11.0 按公开格式实现，标「已支持（测试）」；需开启 `--analytics-log` |
 | Kimi CLI | `~/.kimi/sessions/<md5(cwd)>/<会话>/context.jsonl` | 本机未安装 | **未实现**：`_usage` 只有输入侧计数，输出侧在 `wire.jsonl` 且格式未核实，等真实样本 |
-| DeepSeek（客户端/网页） | 无本地日志 | **没有可读的本地落盘** | 不做适配器；仅在 `pricing.json` 补价目，等有日志源再接 |
+| DeepSeek Harness | `$DSH_HOME/sessions/**/session.vN.jsonl.zstd`（默认 `~/.dsh`） | **可用，本机 3 个会话**（2026-12-08 装 dsh 0.2.2-rc.5 实测） | v1.0.0 接适配器并标「已支持（实测）」；provider 直报 usage 与 `totalTokens` 自洽校验通过 |
 | Kimi / GLM 等 CLI agent | 各自配置目录 | **本机未安装** | `预留`；Kimi CLI 的 `context.jsonl` 只记输入侧用量，等 `wire.jsonl` 格式核实后再接 |
 | Cursor / Windsurf / Trae / 通义灵码等 IDE agent | 各自配置目录 | **本机未安装** | `预留`；走 §3.4 的声明式扩展 |
 
-> 支持状态分三档（见工程规范 §2 H），v1.0.0 起在面板「数据源」行按平台逐个显示：Codex 与 WorkBuddy 为 `实测`；Claude Code、Gemini CLI、Qwen Code、Cline、Aider 为 `测试`——按公开格式实现并有测试覆盖，但本机没有真实日志，字段口径未校准；其余平台为 `预留`。`测试` 档必须在本文写清口径来源与未校准项，拿到真实日志并核对总量后才升级为 `实测`。
+> 支持状态分三档（见工程规范 §2 H），v1.0.0 起在面板「数据源」行按平台逐个显示：Codex、WorkBuddy、DeepSeek Harness 为 `实测`；Claude Code、Gemini CLI、Qwen Code、Cline、Aider 为 `测试`——按公开格式实现并有测试覆盖，但本机没有真实日志，字段口径未校准；其余平台为 `预留`。`测试` 档必须在本文写清口径来源与未校准项，拿到真实日志并核对总量后才升级为 `实测`。
 
 ### 3.2 已实测格式
 
@@ -107,6 +107,24 @@ timestamp = 毫秒 Unix 时间
 ```
 
 关键点：同一条消息可能在多个文件里出现，必须按 `(id, model, totalTokens)` 去重；`inputTokens` 是否含缓存依平台实际字段判断，按 `inputTokensDetails[0].cached_tokens` 拆出缓存后做差。
+
+**DeepSeek Harness**（`$DSH_HOME/sessions/<projectKey>/<sessionId>/session.vN.jsonl.zstd`）：
+
+```
+首行  {"type":"session","version":4,"cwd":"...","id":"session-..."}   → 工作目录
+其后  {"type":"assistant/message","time":<毫秒>,"data":{
+         "turn":1,"step":1,
+         "message":{"source":{"provider":"deepseek-official","model":"deepseek-flash"}},
+         "usage":{"inputTokens","outputTokens","cacheReadTokens","cacheWriteTokens","totalTokens"}}}
+```
+
+关键点：`inputTokens` 是**未缓存**输入，缓存命中单列在 `cacheReadTokens`；实测两轮对话满足
+`totalTokens = inputTokens + cacheReadTokens + cacheWriteTokens + outputTokens`
+（首轮 6474 = 6472 + 0 + 0 + 2，次轮 6484 = 210 + 6272 + 0 + 2），所以不做差值运算，直接按字段拆。
+`cacheWriteTokens` 按输入价计费，并入未缓存输入，与 Claude 口径一致。日志体是若干**独立 zstd 帧**首尾相接
+（不是单个 zstd 流），必须先逐帧解压再按行解析：`ruzstd::decoding::StreamingDecoder` 解完一帧即报 EOF，
+用 `into_inner()` 取回未消费尾部继续下一帧；尾部撕裂（DSH 自己会修复）时停止并保留已解内容。
+会话文件按整份重解析，靠 fingerprint 去重，不做字节偏移续读。
 
 ### 3.2.1 已支持（测试）格式：Claude Code 与 Gemini CLI（v0.10.0）
 

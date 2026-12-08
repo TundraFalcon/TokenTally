@@ -2,7 +2,7 @@
 //!
 //! 同时承载界面与窗口控制接口（/api/ui/*），供内嵌 WebView 的精简窗调用。
 
-use crate::config::{self, APP_HTML};
+use crate::config;
 use crate::record::Record;
 use crate::store::{append_records, load_db, Query, Shared};
 use crate::timeutil;
@@ -508,9 +508,9 @@ fn handle(shared: &Arc<Shared>, proxy: &Proxy, req: &Request, stream: &mut TcpSt
             let q = query_map(&req.query);
             // 只有内嵌 WebView（带 oswin=1）才注入桥接；网页版保持纯卡片模式
             let html = if q.contains_key("oswin") {
-                APP_HTML.replacen("</head>", &format!("{}</head>", SHIM), 1)
+                config::app_html().replacen("</head>", &format!("{}</head>", SHIM), 1)
             } else {
-                APP_HTML.to_string()
+                config::app_html().to_string()
             };
             respond(stream, 200, "text/html; charset=utf-8", html.as_bytes());
         }

@@ -9,15 +9,51 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
+/// 把三份内嵌资源压缩成 zstd 单帧写进 OUT_DIR。
+///
+/// 直接 `include_str!` 会让 87KB 明文全部落在 `.rdata`，压缩后只剩二十几 KB，
+/// 运行时用同一个 `ruzstd` 解码器展开（首次访问缓存在 OnceLock 里）。
+fn pack_assets(manifest: &PathBuf, out: &PathBuf) {
+    let items: [(&str, &str); 3] = [
+        ("../templates/webui/index.html", "app.html.zst"),
+        ("../config.json", "app.config.zst"),
+        ("../pricing.json", "app.pricing.zst"),
+    ];
+    for (rel, name) in items {
+        let src = manifest.join(rel);
+        println!("cargo:rerun-if-changed={}", src.display());
+        let Ok(raw) = fs::read(&src) else {
+            println!("cargo:warning=缺少内嵌资源 {rel}");
+            continue;
+        };
+        let packed = ruzstd::encoding::compress_to_vec(
+            std::io::Cursor::new(&raw),
+            ruzstd::encoding::CompressionLevel::Fastest,
+        );
+        let dst = out.join(name);
+        if fs::write(&dst, &packed).is_err() {
+            println!("cargo:warning=写入 {name} 失败");
+        }
+        println!(
+            "cargo:warning=内嵌资源 {rel}: {} → {} 字节",
+            raw.len(),
+            packed.len()
+        );
+    }
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=assets/app.ico");
     println!("cargo:rerun-if-changed=tools/pp.rs");
     println!("cargo:rerun-if-changed=build.rs");
+    let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
+    let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    pack_assets(&manifest_dir, &out_dir);
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
-    let out = PathBuf::from(env::var("OUT_DIR").unwrap());
-    let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    let out = out_dir;
+    let manifest = manifest_dir;
     let ico = manifest.join("assets/app.ico");
     if !ico.is_file() {
         println!("cargo:warning=缺少图标文件，跳过资源嵌入");

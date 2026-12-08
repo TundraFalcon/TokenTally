@@ -3,10 +3,54 @@
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
-const DEFAULT_CONFIG: &str = include_str!("../../config.json");
-const DEFAULT_PRICING: &str = include_str!("../../pricing.json");
-pub const APP_HTML: &str = include_str!("../../templates/webui/index.html");
+/// 内嵌资源在构建期压成 zstd 单帧（见 `build.rs`），首次访问时解压并缓存。
+///
+/// 明文 `include_str!` 会让 87KB 资源全部堆在 `.rdata`；压成二十几 KB 后
+/// exe 体积明确下降，解码成本只在启动时一次。
+fn embedded(bytes: &'static [u8], cache: &'static OnceLock<String>, what: &str) -> &'static str {
+    cache
+        .get_or_init(|| {
+            use std::io::Read;
+            let mut dec = ruzstd::decoding::StreamingDecoder::new(bytes)
+                .unwrap_or_else(|e| panic!("{what} 帧头损坏：{e}"));
+            let mut text = String::new();
+            dec.read_to_string(&mut text)
+                .unwrap_or_else(|e| panic!("{what} 解压失败：{e}"));
+            text
+        })
+        .as_str()
+}
+
+static CONFIG_CACHE: OnceLock<String> = OnceLock::new();
+static PRICING_CACHE: OnceLock<String> = OnceLock::new();
+static HTML_CACHE: OnceLock<String> = OnceLock::new();
+
+fn default_config() -> &'static str {
+    embedded(
+        include_bytes!(concat!(env!("OUT_DIR"), "/app.config.zst")),
+        &CONFIG_CACHE,
+        "config.json",
+    )
+}
+
+fn default_pricing() -> &'static str {
+    embedded(
+        include_bytes!(concat!(env!("OUT_DIR"), "/app.pricing.zst")),
+        &PRICING_CACHE,
+        "pricing.json",
+    )
+}
+
+/// 界面 HTML：压缩内嵌，首次取用时解压。
+pub fn app_html() -> &'static str {
+    embedded(
+        include_bytes!(concat!(env!("OUT_DIR"), "/app.html.zst")),
+        &HTML_CACHE,
+        "index.html",
+    )
+}
 
 pub fn exe_dir() -> PathBuf {
     std::env::current_exe()
@@ -24,8 +68,8 @@ pub fn resource(name: &str) -> String {
         }
     }
     match name {
-        "config.json" => DEFAULT_CONFIG.to_string(),
-        "pricing.json" => DEFAULT_PRICING.to_string(),
+        "config.json" => default_config().to_string(),
+        "pricing.json" => default_pricing().to_string(),
         _ => String::new(),
     }
 }

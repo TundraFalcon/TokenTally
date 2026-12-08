@@ -8,6 +8,8 @@
 
 ## 2026-12-08
 
+- 体积精简（同日追加）：exe 1.384 → 1.201 MB。三处改动：① 内嵌资源（HTML 75.5 KB + `pricing.json` 10.6 KB + `config.json` 1.3 KB = 87.4 KB）在 `build.rs` 里用 `ruzstd` 压成单帧写进 OUT_DIR，运行时首次取用解压并缓存在 `OnceLock`，`.rdata` 少了约 52 KB；② `ruzstd` 改 `default-features = false`，去掉帧校验用的 `twox-hash`；③ `opt-level` 回到 `z`。另把 WebView2 用户数据目录从 `<exe>.exe.WebView2` 挪到 `%LOCALAPPDATA%\TokenTally\WebView2`——实测启动后 exe 旁不再新建目录，`LOCALAPPDATA` 下首次运行约 10 MB，而此前 `dist` 里该缓存能涨到 49 MB（其中单个 `GrShaderCache/data_3` 就有 4.01 MB，用户看到的「4M 变大」就是它）。
+- 代价：`z` 档全量扫描 287 ms，比 `s` 档 263 ms 慢约 9%；`s` 档体积 1.384 MB，比现在多 183 KB。取体积优先。
 - v1.0.0 正式版：把五个 `测试` 档平台真正落地到面板——`file_status` 改为返回 (平台, 文件数, 档位)，`adapters::support_tier` 统一分档（Codex/WorkBuddy = 实测，Claude/Gemini/Qwen/Cline/Aider = 测试，其余 = 预留）。前端数据源行显示「平台（档位）文件数」，未发现文件的平台收进「未发现：…」，README 区补档位说明。
 - 配置与价目：`pricing.json` 增加 22 个 Qwen、9 个 Kimi 模型（取自本机 cc-switch 价目表），总条目 94；`config.json` 七个平台全部启用。
 - 验收：`cargo test` 23 项全通过（新增 `qwen_cline_aider_scan_end_to_end` 与 `multi_root_platform_collects_all`），其中端到端覆盖三个新平台的发现、解析、入库、去重与档位；Python `unittest` 22 过 1 修——`test_real_logs` 的 1e9 阈值因平台裁剪历史日志（现存 38 文件、4929 条、5.66 亿）改为 1e8，只防解析崩坏，不锁死体量。

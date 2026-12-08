@@ -289,7 +289,7 @@ fn cmd_bench(rounds: usize, db: PathBuf) -> i32 {
 }
 
 fn cmd_selftest() -> i32 {
-    let html = config::APP_HTML;
+    let html = config::app_html();
     let mut checks = serde_json::Map::new();
     checks.insert(
         "html".into(),

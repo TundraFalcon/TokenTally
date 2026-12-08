@@ -3,7 +3,7 @@
 //! 库格式与 Python 版一致（单文件 JSONL，首行 _meta），只存归一化记录。
 //! 增量策略：按字节偏移只读新增部分，残留半行留到下次补齐；文件被截断则重头解析。
 
-use crate::adapters::{self, CodexState, WbState, CODEX, WB};
+use crate::adapters::{self, ClaudeState, CodexState, GeminiState, WbState, CLAUDE, CODEX, GEMINI, WB};
 use crate::config::{load_pricing, Config, PlatformSpec};
 use crate::discover;
 use crate::record::{self, Record, Summary};
@@ -188,6 +188,8 @@ pub struct Live {
     cursors: HashMap<String, FileCursor>,
     codex_states: HashMap<String, CodexState>,
     wb_states: HashMap<String, WbState>,
+    claude_states: HashMap<String, ClaudeState>,
+    gemini_states: HashMap<String, GeminiState>,
     by_file: HashMap<String, HashSet<String>>,
     /// 上次退出时的扫描游标（path -> 偏移/行数/大小/修改时间），用于秒开
     resume: HashMap<String, (u64, i64, u64, u64)>,
@@ -255,6 +257,8 @@ impl Live {
             cursors: HashMap::new(),
             codex_states: HashMap::new(),
             wb_states: HashMap::new(),
+            claude_states: HashMap::new(),
+            gemini_states: HashMap::new(),
             by_file,
             records,
             duplicates: 0,
@@ -350,6 +354,25 @@ impl Live {
         &self.conf.platforms
     }
 
+    /// 把一批解析结果并入内存表与待落盘队列。清空时间界线之前的历史行、
+    /// 以及与现有记录同 fingerprint 的行都跳过（不重复入库）。
+    fn absorb(&mut self, path: &str, parsed: Vec<Record>, fresh: &mut Vec<Record>, added: &mut i64) {
+        let known = self.by_file.entry(path.to_string()).or_default();
+        for rec in parsed {
+            if self.cutoff > 0.0 && rec.timestamp < self.cutoff {
+                continue;
+            }
+            if self.records.contains_key(&rec.fingerprint) {
+                self.duplicates += 1;
+                continue;
+            }
+            known.insert(rec.fingerprint.clone());
+            self.records.insert(rec.fingerprint.clone(), rec.clone());
+            fresh.push(rec);
+            *added += 1;
+        }
+    }
+
     /// 一次增量扫描，返回 (新增, 移除)。
     pub fn scan(&mut self) -> (i64, i64) {
         self.ensure_files(false);
@@ -378,6 +401,11 @@ impl Live {
                 }
             });
             let Some(platform) = platform else { continue };
+            // 只有 Codex 需要靠尾部回放重建模型/项目上下文。Claude 每行自带模型与
+            // cwd，Gemini 是整文档解析，两者都不能在这里预置游标（否则首扫会被跳过）。
+            if platform != CODEX && platform != WB {
+                continue;
+            }
             let tail_len = offset.min(256 * 1024);
             let start = offset - tail_len;
             let Ok(mut fh) = fs::File::open(&path) else { continue };
@@ -449,7 +477,7 @@ impl Live {
                 continue;
             };
             let _ = spec;
-            if platform != CODEX && platform != WB {
+            if platform != CODEX && platform != WB && platform != CLAUDE && platform != GEMINI {
                 continue;
             }
             for path in paths {
@@ -475,9 +503,28 @@ impl Live {
                     self.cursors.remove(path);
                     self.codex_states.remove(path);
                     self.wb_states.remove(path);
+                    self.claude_states.remove(path);
+                    self.gemini_states.remove(path);
                     continue;
                 }
                 if size == cursor.offset && cursor.carry.is_empty() {
+                    continue;
+                }
+                // Gemini 会话是整份 JSON 文档（或首行元数据 + 逐行轮次），按字节
+                // 偏移续读只会拿到半截 JSON；内容一变就整份重解析，靠 fingerprint 去重。
+                if platform == GEMINI {
+                    let Ok(text) = fs::read_to_string(path) else { continue };
+                    let st = self
+                        .gemini_states
+                        .entry(path.clone())
+                        .or_insert_with(GeminiState::default);
+                    let parsed = adapters::parse_gemini(path, &text, st);
+                    if let Some(cur) = self.cursors.get_mut(path) {
+                        cur.offset = size;
+                        cur.lines = 0;
+                        cur.carry.clear();
+                    }
+                    self.absorb(path, parsed, &mut fresh, &mut added);
                     continue;
                 }
                 let Ok(mut fh) = fs::File::open(path) else { continue };
@@ -512,6 +559,9 @@ impl Live {
                 let parsed = if platform == CODEX {
                     let st = self.codex_states.entry(path.clone()).or_default();
                     adapters::parse_codex(path, &line_refs, st, start_line)
+                } else if platform == CLAUDE {
+                    let st = self.claude_states.entry(path.clone()).or_default();
+                    adapters::parse_claude(path, &line_refs, st, start_line)
                 } else {
                     let st = self
                         .wb_states
@@ -524,21 +574,7 @@ impl Live {
                 cursor.lines = start_line - 1 + count;
                 cursor.offset = size;
                 cursor.carry = new_carry;
-                let known = self.by_file.entry(path.clone()).or_default();
-                for rec in parsed {
-                    // 清空之后，旧日志行即使再次出现也不得重新入库
-                    if self.cutoff > 0.0 && rec.timestamp < self.cutoff {
-                        continue;
-                    }
-                    if self.records.contains_key(&rec.fingerprint) {
-                        self.duplicates += 1;
-                        continue;
-                    }
-                    known.insert(rec.fingerprint.clone());
-                    self.records.insert(rec.fingerprint.clone(), rec.clone());
-                    fresh.push(rec);
-                    added += 1;
-                }
+                self.absorb(path, parsed, &mut fresh, &mut added);
             }
         }
         if !fresh.is_empty() {
@@ -1301,5 +1337,72 @@ mod tests {
     fn path_display_and_case() {
         assert_eq!(display_name(r"H:/DevShield/"), "DevShield");
         assert_eq!(norm_path("H:/Token Totaly/"), r"h:\token totaly");
+    }
+
+    /// 端到端：Claude / Gemini 适配器接进扫描流程后能被发现、解析并跨批去重。
+    /// 样本按两平台的公开日志格式构造（本机无真实日志，标未实测）。
+    #[test]
+    fn claude_and_gemini_scan_end_to_end() {
+        let dir = test_dir("platforms");
+        let claude_dir = dir.join("claude").join("projects").join("H--TokenTally");
+        fs::create_dir_all(&claude_dir).unwrap();
+        let claude_file = claude_dir.join("sess.jsonl");
+        let head = r#"{"type":"user","timestamp":"2026-12-08T02:00:00.000Z","cwd":"H:\\TokenTally","message":{"role":"user"}}"#;
+        let turn = r#"{"type":"assistant","timestamp":"2026-12-08T02:00:05.000Z","cwd":"H:\\TokenTally","message":{"id":"msg_a","model":"claude-sonnet-5-5","usage":{"input_tokens":12,"output_tokens":345,"cache_read_input_tokens":6789,"cache_creation_input_tokens":1000}}}"#;
+        fs::write(&claude_file, format!("{}\n{}\n", head, turn)).unwrap();
+
+        let ghash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let gem_dir = dir.join("gemini").join("tmp").join(ghash).join("chats");
+        fs::create_dir_all(&gem_dir).unwrap();
+        let gem_file = gem_dir.join("session-2026-12-08T03-00.json");
+        let doc = r#"{"sessionId":"g1","projectHash":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","messages":[{"id":"m1","timestamp":"2026-12-08T03:00:01.000Z","type":"user"},{"id":"m2","timestamp":"2026-12-08T03:00:05.000Z","type":"gemini","model":"gemini-3.8-flash","tokens":{"input":1000,"output":200,"cached":600,"thoughts":50,"tool":20,"total":1270}}]}"#;
+        fs::write(&gem_file, doc).unwrap();
+
+        let mut conf = Config::default();
+        conf.platforms.insert(
+            CLAUDE.to_string(),
+            PlatformSpec {
+                root: dir.join("claude").join("projects").to_string_lossy().to_string(),
+                pattern: "*.jsonl".into(),
+                enabled: true,
+            },
+        );
+        conf.platforms.insert(
+            GEMINI.to_string(),
+            PlatformSpec {
+                root: dir.join("gemini").join("tmp").to_string_lossy().to_string(),
+                pattern: "session-*.json*".into(),
+                enabled: true,
+            },
+        );
+        let db = dir.join("db.jsonl");
+        let mut live = Live::new(conf, db);
+
+        let (added, _) = live.scan();
+        assert_eq!(added, 2, "Claude 一条 + Gemini 一条");
+        let recs = live.records();
+        let claude = recs.iter().find(|r| r.platform == CLAUDE).unwrap();
+        assert_eq!(claude.project, "TokenTally");
+        assert_eq!(claude.uncached_in, 1012);
+        assert_eq!(claude.cached_in, 6789);
+        let gemini = recs.iter().find(|r| r.platform == GEMINI).unwrap();
+        assert_eq!(gemini.uncached_in, 420);
+        assert_eq!(gemini.out, 250);
+
+        // 未变化的文件不重复解析，也不产生重复记录
+        let (again, _) = live.scan();
+        assert_eq!(again, 0);
+        assert_eq!(live.record_count(), 2);
+
+        // 追加一行后只补这一条
+        let mut body = fs::read_to_string(&claude_file).unwrap();
+        body.push_str(r#"{"type":"assistant","timestamp":"2026-12-08T05:00:00.000Z","cwd":"H:\\TokenTally","message":{"id":"msg_c","model":"claude-haiku-5-5","usage":{"input_tokens":5,"output_tokens":60,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}"#);
+        body.push('\n');
+        fs::write(&claude_file, body).unwrap();
+        let (more, _) = live.scan();
+        assert_eq!(more, 1);
+        assert_eq!(live.record_count(), 3);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

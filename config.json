@@ -14,6 +14,16 @@
       "root": "~/.workbuddy/projects",
       "pattern": "*.jsonl",
       "enabled": true
+    },
+    "Claude": {
+      "root": "~/.claude/projects",
+      "pattern": "*.jsonl",
+      "enabled": true
+    },
+    "Gemini": {
+      "root": "~/.gemini/tmp",
+      "pattern": "session-*.json*",
+      "enabled": true
     }
   }
 }

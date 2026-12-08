@@ -73,10 +73,12 @@
 |------|------|----------|------|
 | OpenAI Codex | `~/.codex/sessions/**/rollout-*.jsonl` | **可用，51 个文件** | 现有 `generate.py` 已成功解析 51 个会话 |
 | WorkBuddy | `~/.workbuddy/projects/**/*.jsonl` | **可用，69 个文件** | 现有 `generate.py` 已成功解析 68~69 个文件 |
-| Claude Code | `~/.claude/projects/**/*.jsonl` | **本机无数据**（`~/.claude` 存在但 `sessions/` 为空、无 `projects/`） | 适配器按公开格式预留，标为「未实测」 |
-| Gemini CLI / Cursor / Cline / Aider / Windsurf / Trae / 通义灵码等 | 各自配置目录 | **本机未安装** | 不声称已支持；走 §3.4 的声明式扩展 |
+| Claude Code | `~/.claude/projects/**/*.jsonl` | **本机无数据**（2026-12-08 复查仍无 `~/.claude`） | v0.10.0 按公开格式实现，标为「已支持（测试）」 |
+| Gemini CLI | `~/.gemini/tmp/**/chats/session-*.json(1)` | **本机无数据**（无 `~/.gemini`） | v0.10.0 按公开格式实现，标为「已支持（测试）」 |
+| DeepSeek（客户端/网页） | 无本地日志 | **没有可读的本地落盘** | 不做适配器；仅在 `pricing.json` 补价目，等有日志源再接 |
+| Cursor / Cline / Aider / Windsurf / Trae / 通义灵码等 | 各自配置目录 | **本机未安装** | 不声称已支持；走 §3.4 的声明式扩展 |
 
-> 这条区分是硬要求：文档里写「支持」的只有前两个；其余写「预留」。任何平台在实测拿到真实日志前，不得在 README 或面板里标为已支持。
+> 支持状态分三档（见工程规范 §2 H）：Codex 与 WorkBuddy 为 `已支持（实测）`；Claude Code 与 Gemini CLI 为 `已支持（测试）`——按公开格式实现并有测试覆盖，但本机没有真实日志，字段口径未校准；其余平台为 `预留`。`已支持（测试）` 必须在本文写清口径来源与未校准项，拿到真实日志并核对总量后才升级为 `已支持（实测）`。
 
 ### 3.2 已实测格式
 
@@ -100,6 +102,34 @@ timestamp = 毫秒 Unix 时间
 ```
 
 关键点：同一条消息可能在多个文件里出现，必须按 `(id, model, totalTokens)` 去重；`inputTokens` 是否含缓存依平台实际字段判断，按 `inputTokensDetails[0].cached_tokens` 拆出缓存后做差。
+
+### 3.2.1 已支持（测试）格式：Claude Code 与 Gemini CLI（v0.10.0）
+
+**Claude Code**（`~/.claude/projects/<编码路径>/<会话>.jsonl`，每行一个事件）：
+
+```
+type = "assistant"
+timestamp = ISO8601（UTC）
+cwd       = 该会话的工作目录
+message.model = "claude-sonnet-5-5" / ...
+message.usage = { input_tokens, output_tokens,
+                  cache_read_input_tokens, cache_creation_input_tokens }
+```
+
+关键点：`input_tokens` **不含**缓存部分（与 Codex 相反），所以未缓存输入 = `input_tokens + cache_creation_input_tokens`；记录模型没有「缓存写入」字段，写入量按输入价并入 `uncached_in`，1.25x / 2x 的写入倍率尚未展开。`model` 为空的行（`<synthetic>` 占位）跳过；同一条 assistant 消息会被重复写入，按 `(message.id, model, 总量)` 去重，无 id 时用行号兜底。
+
+**Gemini CLI**（`~/.gemini/tmp/<projectHash>/chats/session-*.json`，早期整文档、后来 JSONL）：
+
+```
+{"sessionId","projectHash","startTime","messages":[
+   {"id","timestamp","type":"gemini","model","tokens"}
+]}
+tokens = { input, output, cached, thoughts, tool, total }
+```
+
+关键点：`input` **已包含** `cached`（与 Claude 相反），先做差；`tool` 计入输入，`thoughts` 按输出价并入 `out`；同一轮次会被写两遍，按 `id` 去重。项目名要由 `~/.gemini/projects.json` 的 hash → 根目录映射还原，映射缺失时记「未归类」，不拿 hash 目录名当项目名。会话文件是整份文档，不能按字节偏移续读：内容一变就整份重解析，靠 fingerprint 去重。
+
+> 两个适配器都按公开格式与第三方解析器实现，本机没有真实日志，字段口径未经实测校准，因此标为 `已支持（测试）`；拿到真实日志后要按 `tokentally.jsonl` 里的原始行数与平台自身 `/stats` 对照，再修正 `uncached/cached/out` 的拆分并升级为 `已支持（实测）`。
 
 ### 3.3 统一记录模型
 
@@ -134,7 +164,7 @@ parse(path) -> Iterator[dict]   # 产出原始 usage 字典
 normalize(raw) -> UsageRecord   # 转成统一记录
 ```
 
-未实测平台只提供骨架 + 注释掉的路径模板；用户可在 `config.json` 里登记自定义路径与字段名映射。面板「数据源」区显示状态徽标：`已实测` / `已配置未实测` / `未配置`。
+未实测平台只提供骨架 + 注释掉的路径模板；用户可在 `config.json` 里登记自定义路径与字段名映射。面板「数据源」区显示状态徽标：`已支持（实测）` / `已支持（测试）` / `预留` / `未配置`。
 
 ### 3.5 项目分类提取（实测可行）
 

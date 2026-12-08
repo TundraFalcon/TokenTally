@@ -19,6 +19,11 @@
 - 验收：`--version` 输出 `TokenTally v0.9.0`、`--selftest` 退出码 0；ZIP 仅 1 个 exe 且解压哈希与版本目录一致；隔离空目录运行解压 exe，8 秒内生成 `settings.json`、`tokentally.jsonl`（2,023,085 bytes）与状态文件，进程存活，未触碰开发库。窗口标题、首次提示与图表未做目视验收，已在打包记录登记为遗留项。
 - 记录：新增 `docs/reports/打包记录-v0.9.0.md`，登记基线、双产物哈希、验收证据与边界；索引中「尚无此类记录」的临时说明同步失效。
 - 未纳入：工作树既有未提交改动（`native/src/store.rs` 近 12 个月活动热力图后端与 4 项测试、`launch_latest.bat` 工具链探测加固、删除 `刷新用量面板.bat`）不属于 v0.9.0 基线，热力图前端尚未接入，本轮不提交、不发行。
+- v0.10.0 平台扩展：用户要求「增加其他主流平台支持 deepseek gemini」并要求一并接 Claude。先做本机证据盘点：`~/.claude`、`~/.gemini` 均不存在；`~/.cc-switch/cc-switch.db` 的 `proxy_request_logs` 970 行全部是 `_codex_session` / `_workbuddy_session` 回灌，`providers` 虽登记 `claude-official` / `gemini-official` 但无请求记录；DeepSeek 无任何客户端目录或本地日志。据此确认三个平台都没有可实测数据。
+- 口径：用户选择「按公开格式实现」与「DeepSeek 暂不做适配器，只补价目」，随后要求把「无真实日志不得标已支持」的旧规则改为三档状态，两个新平台直接标「已支持（测试）」。适配器按公开格式与第三方解析器实现（Claude `message.usage` 四计数器；Gemini `messages[].tokens` 五计数器、input 含 cached、同一轮次写两遍），本机无真机日志。
+- 实现：`adapters.rs` 新增 `ClaudeState` / `GeminiState` 与 `parse_claude` / `parse_gemini`；`store.rs` 新增 `absorb()` 统一入库、Gemini 走整文档重解析（不能按字节偏移续读）、续扫只为 Codex/WorkBuddy 预置尾部回放游标；`config.json` 注册两个平台根目录；`pricing.json` 补 52 条 Claude / Gemini / DeepSeek 模型单价（取自本机 cc-switch `model_pricing` 表）。
+- 验收：`cargo test --offline --locked` 18 项通过（新增 Claude 拆分/去重、Gemini 整文档、Gemini JSONL、扫描端到端 4 项）；端到端用例覆盖发现→解析→去重→追加增量。本机 root 无 `~/.claude`/`~/.gemini`，两个适配器在当前机器上不产生任何记录（`sources` 显示 0 文件）。
+- 已知失败（非本次改动引入）：`python -m unittest discover -s tests` 23 项中 `test_real_logs` 失败，断言总量 > 1e9 而当前实际 5.44 亿；已用「去掉 Claude/Gemini 配置」的对照实验复现同样数值，说明是真实日志被裁剪到只剩 2026-12-04~12-08 的 38 个文件所致，与适配器无关。阈值是否放宽待定。
 
 ## 2026-11-24
 
@@ -148,6 +153,14 @@
 - 实例状态：纯 CLI 草稿阶段，无 GUI 实例。
 
 ## 设计章节
+
+### §13 为什么 Claude / Gemini 标「已支持（测试）」而不是「已实测」
+
+三个平台在本机都没有可读数据：没有 `~/.claude` 与 `~/.gemini`，DeepSeek 连客户端都没有；`cc-switch` 的代理表里 970 行全是 codex/workbuddy 的回灌记录，`providers` 里登记了 claude/gemini 却从未跑过请求。没有真实日志就无法验证字段口径——比如 Claude 的 `input_tokens` 不含缓存、Gemini 的 `input` 含缓存，这两条是从公开格式与第三方解析器相互印证得来的，不是从本机样本抄出来的。按用户 2026-12-08 的决定，硬规则改为三档：`已支持（实测）` / `已支持（测试）` / `预留`（工程规范 §2 H）。于是这两个平台写成 `已支持（测试）`：有可运行适配器与测试覆盖，但字段口径未经真机校准；只有发现到文件时才出现在面板里，拿到真实日志并按平台 `/stats` 核对总量后才升级为 `已支持（实测）`。
+
+实现上还有两个非显然点。第一，Gemini 的会话文件是整份 JSON 文档（或首行元数据 + 逐行轮次），按字节偏移续读只会拿到半截 JSON，所以它走「内容一变就整份重解析 + fingerprint 去重」；Claude 与 Codex 一样是追加型的 JSONL，可以按偏移续读。第二，续扫（resume）时只会为 Codex / WorkBuddy 回放尾部窗口重建模型上下文——Claude 每行自带 model 与 cwd，Gemini 整份自洽，如果在续扫里给它们预置游标，首次扫描会被直接跳过，表现为「装了新平台却一条记录都没有」。
+
+DeepSeek 不做适配器的理由更直接：它只有网页与 API 侧用量，本机不落盘；能接的只有账单导出或第三方客户端本地库，都属于新数据源工程。本轮只把模型单价补进 `pricing.json`，模型名一旦从其他来源进入账本就能计价。
 
 ### §12 首次扫描与数据库迁移为什么要保留来源库
 

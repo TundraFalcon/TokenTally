@@ -1,5 +1,13 @@
 # 更新日志（TokenTally）
 
+## v0.10.0 (2026-12-08)
+
+- 新增 Claude Code 适配器：读取 `~/.claude/projects/**/*.jsonl` 的 assistant `message.usage`，按 `input_tokens + cache_creation_input_tokens` 计未缓存输入、`cache_read_input_tokens` 计缓存、`output_tokens` 计输出；同一消息重复写入按 `(id, 模型, 总量)` 去重，`model` 为空的占位行跳过。
+- 新增 Gemini CLI 适配器：读取 `~/.gemini/tmp/**/chats/session-*.json(1)`，整文档与 JSONL 两种落盘形态都支持；`input` 已含 `cached` 先做差，`tool` 计入输入、`thoughts` 按输出计；同一轮次写两遍按 `id` 去重；项目名由 `~/.gemini/projects.json` 的 hash 映射还原。
+- 两个新平台标为 **「已支持（测试）」**：按公开格式实现并有单元测试覆盖，本机无真实日志，字段口径未经真机校准；数据源只在发现到文件时才出现，拿到真实日志核对总量后升级为「已支持（实测）」。
+- 补齐价目表：新增 24 个 Claude、19 个 Gemini 与其余 DeepSeek 模型单价（取自本机 cc-switch 价目表，百万 token 美元），未列模型仍显示 `--`。
+- DeepSeek 仍无本地日志源，本轮不做适配器；只有模型名从其他来源进入账本时才会计价。
+
 ## v0.9.0 (2026-11-24)
 
 - 新增首次桌面启动扫描与数据库路径提示，默认生成 exe 同级 `tokentally.jsonl`。

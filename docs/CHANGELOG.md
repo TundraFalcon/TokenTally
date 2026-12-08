@@ -1,5 +1,13 @@
 # 更新日志（TokenTally）
 
+## v0.11.0 (2026-12-08)
+
+- 新增 Qwen Code 适配器：现代落盘读 `~/.qwen/projects/<编码cwd>/chats/*.jsonl` 的 ChatRecord `usageMetadata`（prompt 含 cached 先做差，tool 计入输入，thoughts 计入输出）；早期 `~/.qwen/tmp/**/chats/session-*.json` 与 Gemini 同构，复用同一解析。
+- 新增 Cline 适配器：读 VS Code / Cursor / Insiders globalStorage 与 `~/.cline/data` 下的 `tasks/<id>/ui_messages.json`，取 `say == "api_req_started"` 条目的 `tokensIn/tokensOut/cacheReads/cacheWrites/cost`；模型与工作目录从同任务的 `api_conversation_history.json` 提取。
+- 新增 Aider 适配器：读 `~/.aider/analytics.jsonl`（需 `--analytics-log` 开启）的 `message_send` 事件（prompt/completion tokens 与 cost），模型取自事件或最近的 cli session 事件。
+- 配置能力：`platforms` 的 `root` 支持用 `;` 登记多个根目录，并支持 `${APPDATA}` 环境变量占位（VS Code / Cursor 的 globalStorage 不在 `~` 下）。
+- 三个新平台同样标「已支持（测试）」：本机未安装 Qwen Code / Cline / Aider，样本按公开格式构造。
+
 ## v0.10.0 (2026-12-08)
 
 - 新增 Claude Code 适配器：读取 `~/.claude/projects/**/*.jsonl` 的 assistant `message.usage`，按 `input_tokens + cache_creation_input_tokens` 计未缓存输入、`cache_read_input_tokens` 计缓存、`output_tokens` 计输出；同一消息重复写入按 `(id, 模型, 总量)` 去重，`model` 为空的占位行跳过。

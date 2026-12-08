@@ -32,6 +32,20 @@ pub fn resource(name: &str) -> String {
 
 pub fn expand_home(p: &str) -> PathBuf {
     let trimmed = p.trim();
+    // `${APPDATA}` 这类环境变量占位：VS Code / Cursor 的 globalStorage 不在 `~` 下，
+    // 只能靠环境变量定位；展开后再走 `~` 与相对路径处理。
+    let expanded = if let Some(rest) = trimmed.strip_prefix("${") {
+        match rest.find('}') {
+            Some(idx) => match std::env::var(&rest[..idx]) {
+                Ok(val) => format!("{}{}", val, &rest[idx + 1..]),
+                Err(_) => trimmed.to_string(),
+            },
+            None => trimmed.to_string(),
+        }
+    } else {
+        trimmed.to_string()
+    };
+    let trimmed = expanded.as_str();
     if let Some(rest) = trimmed.strip_prefix("~/").or_else(|| trimmed.strip_prefix("~\\")) {
         if let Ok(home) = std::env::var("USERPROFILE") {
             return PathBuf::from(home).join(rest.replace('/', "\\"));

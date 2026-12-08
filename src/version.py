@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """TokenTally 版本号唯一来源。"""
-__version__ = "0.10.0"
+__version__ = "0.11.0"
 
 VERSION_HISTORY = [
+    ("0.11.0", "2026-12-08", "新增 Qwen Code（ChatRecord usageMetadata 与早期 Gemini 同构两种落盘）、Cline（ui_messages.json 的 api_req_started 用量）与 Aider（analytics.jsonl 的 message_send 事件）三个 agent 开发平台适配器；配置支持多根目录与 ${APPDATA} 占位"),
     ("0.10.0", "2026-12-08", "新增 Claude Code 与 Gemini CLI 适配器（按公开日志格式实现，本机无日志，标未实测）：Claude 读 ~/.claude/projects/**/*.jsonl 的 assistant usage，Gemini 读 ~/.gemini/tmp/**/chats/session-*.json(1) 的 messages/tokens；补齐 Claude、Gemini 与其余 DeepSeek 模型价目"),
     ("0.9.0", "2026-11-24", "首次桌面启动自动扫描并提示本地数据库路径；支持在设置中切换或恢复默认路径，切换时合并并保留原库；新增仅含单个 exe 的精简发行脚本"),
     ("0.8.2", "2026-11-24", "日期柱形图与日期标签整体水平居中，保留固定窄条和列对齐"),

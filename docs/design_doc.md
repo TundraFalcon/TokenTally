@@ -75,6 +75,10 @@
 | WorkBuddy | `~/.workbuddy/projects/**/*.jsonl` | **可用，69 个文件** | 现有 `generate.py` 已成功解析 68~69 个文件 |
 | Claude Code | `~/.claude/projects/**/*.jsonl` | **本机无数据**（2026-12-08 复查仍无 `~/.claude`） | v0.10.0 按公开格式实现，标为「已支持（测试）」 |
 | Gemini CLI | `~/.gemini/tmp/**/chats/session-*.json(1)` | **本机无数据**（无 `~/.gemini`） | v0.10.0 按公开格式实现，标为「已支持（测试）」 |
+| Qwen Code | `~/.qwen/projects/**/chats/*.jsonl`、`~/.qwen/tmp/**/chats/session-*.json` | **本机未安装** | v0.11.0 按公开格式实现，标「已支持（测试）」 |
+| Cline | `<编辑器>/User/globalStorage/saoudrizwan.claude-dev/tasks/*/ui_messages.json` | **本机未安装 VS Code / Cursor** | v0.11.0 按公开格式实现，标「已支持（测试）」 |
+| Aider | `~/.aider/analytics.jsonl` | **本机未安装** | v0.11.0 按公开格式实现，标「已支持（测试）」；需开启 `--analytics-log` |
+| Kimi CLI | `~/.kimi/sessions/<md5(cwd)>/<会话>/context.jsonl` | 本机未安装 | **未实现**：`_usage` 只有输入侧计数，输出侧在 `wire.jsonl` 且格式未核实，等真实样本 |
 | DeepSeek（客户端/网页） | 无本地日志 | **没有可读的本地落盘** | 不做适配器；仅在 `pricing.json` 补价目，等有日志源再接 |
 | Cursor / Cline / Aider / Windsurf / Trae / 通义灵码等 | 各自配置目录 | **本机未安装** | 不声称已支持；走 §3.4 的声明式扩展 |
 
@@ -130,6 +134,36 @@ tokens = { input, output, cached, thoughts, tool, total }
 关键点：`input` **已包含** `cached`（与 Claude 相反），先做差；`tool` 计入输入，`thoughts` 按输出价并入 `out`；同一轮次会被写两遍，按 `id` 去重。项目名要由 `~/.gemini/projects.json` 的 hash → 根目录映射还原，映射缺失时记「未归类」，不拿 hash 目录名当项目名。会话文件是整份文档，不能按字节偏移续读：内容一变就整份重解析，靠 fingerprint 去重。
 
 > 两个适配器都按公开格式与第三方解析器实现，本机没有真实日志，字段口径未经实测校准，因此标为 `已支持（测试）`；拿到真实日志后要按 `tokentally.jsonl` 里的原始行数与平台自身 `/stats` 对照，再修正 `uncached/cached/out` 的拆分并升级为 `已支持（实测）`。
+
+### 3.2.2 已支持（测试）格式：Qwen Code / Cline / Aider（v0.11.0）
+
+**Qwen Code**（阿里，Gemini CLI 分支，两种落盘）：
+
+1. 现代 ChatRecord（`~/.qwen/projects/<编码cwd>/chats/*.jsonl`，需开 `--chat-recording`）：
+   `{uuid, sessionId, timestamp, type, cwd, model, message, usageMetadata}`，
+   `usageMetadata = { promptTokenCount, cachedContentTokenCount, candidatesTokenCount, thoughtsTokenCount, toolUsePromptTokenCount }`。
+2. 早期 `~/.qwen/tmp/<hash>/chats/session-*.json(1)` 与 Gemini CLI 逐字节同构，复用 `parse_gemini_as`。
+
+关键点：`promptTokenCount` 含 `cachedContentTokenCount`，先做差；`toolUsePromptTokenCount` 计入输入，`thoughtsTokenCount` 按输出价并入 `out`；`type` 为 `assistant` 或 `message.role` 为 `model` 才算一轮。
+
+**Cline**（VS Code / Cursor / Insiders 扩展）：
+
+`<编辑器>/User/globalStorage/saoudrizwan.claude-dev/tasks/<任务id>/ui_messages.json` 是一个 UI 事件数组，
+用量在 `say == "api_req_started"` 条目的 `text` 字段（JSON 字符串）里：
+`{tokensIn, tokensOut, cacheReads, cacheWrites, cost}`；时间取条目 `ts`（毫秒）。
+模型与工作目录在**同任务**的 `api_conversation_history.json`：第一条带 `model` 的消息给模型，
+首条 user 消息里的 `# Current Working Directory (<路径>) Files` 给 cwd。任务目录是整份文档，
+每次变化整份重解析。
+
+**Aider**（`~/.aider/analytics.jsonl`，需 `--analytics-log` 开启）：
+
+`{"event":"message_send","properties":{"prompt_tokens","completion_tokens","cost"},"time":epoch}`
+每事件记一轮；模型取自事件 `model` 或最近一次 `cli session` 的 `main_model`。
+analytics 没有 cwd，项目统一记「未归类」。没开 analytics 日志时**没有**可用数据源——
+仓库里的 `.aider.chat.history.md` 只有人类可读的 `Tokens: 12k sent, 1.2k received` 文本行，本轮不做正则兜底。
+
+> Kimi CLI 本轮不接：`context.jsonl` 里的 `_usage` 只记输入侧 `token_count`，输出侧在 `wire.jsonl`，
+> 格式未经真实样本核实；只记输入会把费用低估数倍，比不接更糟。
 
 ### 3.3 统一记录模型
 

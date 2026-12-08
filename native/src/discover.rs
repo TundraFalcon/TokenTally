@@ -61,14 +61,19 @@ pub fn discover(conf: &Config) -> BTreeMap<String, Vec<String>> {
         if !spec.enabled {
             continue;
         }
-        let root = expand_home(&spec.root);
         let mut files = Vec::new();
-        walk(&root, &spec.pattern, &mut files, 0);
+        // 一个平台可以登记多个根目录（用 `;` 分隔），典型场景是 VS Code / Cursor /
+        // Insiders 各自的 globalStorage 是并列目录，不属于同一个父目录。
+        for root in spec.root.split(';').filter(|s| !s.trim().is_empty()) {
+            let dir = expand_home(root);
+            walk(&dir, &spec.pattern, &mut files, 0);
+        }
         if files.is_empty() {
             continue;
         }
         let mut list: Vec<String> = files.iter().map(|p| abspath(p)).collect();
         list.sort();
+        list.dedup();
         result.insert(name.clone(), list);
     }
     result
@@ -76,9 +81,11 @@ pub fn discover(conf: &Config) -> BTreeMap<String, Vec<String>> {
 
 #[allow(dead_code)]
 pub fn files_for(spec: &PlatformSpec) -> Vec<String> {
-    let root = expand_home(&spec.root);
     let mut files = Vec::new();
-    walk(&root, &spec.pattern, &mut files, 0);
+    for root in spec.root.split(';').filter(|s| !s.trim().is_empty()) {
+        let dir = expand_home(root);
+        walk(&dir, &spec.pattern, &mut files, 0);
+    }
     files.iter().map(|p| abspath(p)).collect()
 }
 

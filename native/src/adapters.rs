@@ -18,6 +18,14 @@ pub const CODEX: &str = "Codex";
 pub const WB: &str = "WorkBuddy";
 pub const CLAUDE: &str = "Claude";
 pub const GEMINI: &str = "Gemini";
+pub const QWEN: &str = "Qwen Code";
+pub const CLINE: &str = "Cline";
+pub const AIDER: &str = "Aider";
+
+/// 扫描器认识的平台；配置里出现未登记的名字时不会被扫描。
+pub fn is_known_platform(name: &str) -> bool {
+    [CODEX, WB, CLAUDE, GEMINI, QWEN, CLINE, AIDER].contains(&name)
+}
 
 #[derive(Default)]
 pub struct CodexState {
@@ -482,6 +490,17 @@ pub fn parse_claude(
 /// 口径：`input` 已包含 `cached`，先做差再单独计缓存；`tool` 计入输入；
 /// `thoughts` 按输出价计费，与 `output` 合并。
 pub fn parse_gemini(path: &str, text: &str, st: &mut GeminiState) -> Vec<Record> {
+    parse_gemini_as(GEMINI, path, text, st)
+}
+
+/// 同构解析入口：Qwen Code 早期的 `~/.qwen/tmp/...` 与 Gemini CLI 逐字节同构，
+/// 只换平台标签。
+pub fn parse_gemini_as(
+    platform: &str,
+    path: &str,
+    text: &str,
+    st: &mut GeminiState,
+) -> Vec<Record> {
     let abs = abspath(std::path::Path::new(path));
     let mut out = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
@@ -494,7 +513,7 @@ pub fn parse_gemini(path: &str, text: &str, st: &mut GeminiState) -> Vec<Record>
             .to_string();
         if let Some(msgs) = v.get("messages").and_then(|x| x.as_array()) {
             for (i, m) in msgs.iter().enumerate() {
-                push_gemini_turn(&abs, m, i, &hash, st, &mut seen, &mut out);
+                push_gemini_turn(platform, &abs, m, i, &hash, st, &mut seen, &mut out);
             }
             return out;
         }
@@ -514,12 +533,13 @@ pub fn parse_gemini(path: &str, text: &str, st: &mut GeminiState) -> Vec<Record>
                 hash = h.to_string();
             }
         }
-        push_gemini_turn(&abs, &v, i, &hash, st, &mut seen, &mut out);
+        push_gemini_turn(platform, &abs, &v, i, &hash, st, &mut seen, &mut out);
     }
     out
 }
 
 fn push_gemini_turn(
+    platform: &str,
     abs: &str,
     v: &Value,
     index: usize,
@@ -577,10 +597,10 @@ fn push_gemini_turn(
     let u = uncached.to_string();
     let c = cached.to_string();
     let o = total_out.to_string();
-    let fp = sha1_hex(&[GEMINI, abs, &key, &date, model, &project, &u, &c, &o]);
+    let fp = sha1_hex(&[platform, abs, &key, &date, model, &project, &u, &c, &o]);
     out.push(Record {
         date,
-        platform: GEMINI.to_string(),
+        platform: platform.to_string(),
         model: model.to_string(),
         project: project.clone(),
         cwd: project,
@@ -672,4 +692,376 @@ mod tests {
         assert_eq!(recs[0].uncached_in, 300);
         assert_eq!(recs[0].out, 50);
     }
+}    /// 样本按 Qwen Code ChatRecord 公开格式构造（本机无 ~/.qwen）。
+    #[test]
+    fn qwen_usage_metadata_split() {
+        let lines = [
+            r#"{"uuid":"c1","sessionId":"s","timestamp":"2026-12-08T06:00:00.000Z","type":"user","cwd":"H:////TokenTally","message":{"role":"user","parts":[{"text":"hi"}]}}"#,
+            r#"{"uuid":"c2","timestamp":"2026-12-08T06:00:05.000Z","type":"assistant","cwd":"H:////TokenTally","model":"qwen3-coder-plus","message":{"role":"model","parts":[{"text":"ok"}]},"usageMetadata":{"promptTokenCount":1200,"cachedContentTokenCount":800,"candidatesTokenCount":300,"thoughtsTokenCount":50,"toolUsePromptTokenCount":20}}"#,
+        ];
+        let mut st = ClaudeState::default();
+        let recs = parse_qwen("H://x//.qwen//projects//h-TokenTally//chats//s.jsonl", &lines, &mut st, 1);
+        assert_eq!(recs.len(), 1);
+        let r = &recs[0];
+        assert_eq!(r.platform, QWEN);
+        assert_eq!(r.project, "TokenTally");
+        assert_eq!(r.uncached_in, 420, "prompt 含 cached，先做差再加 tool");
+        assert_eq!(r.cached_in, 800);
+        assert_eq!(r.out, 350, "candidates + thoughts");
+    }
+
+    /// 样本按 Cline ui_messages.json 公开格式构造（本机无 VS Code globalStorage）。
+    #[test]
+    fn cline_api_req_started_usage() {
+        let dir = std::env::temp_dir().join(format!("tt-cline-{}", std::process::id()));
+        let task = dir.join("tasks").join("1717000000000");
+        let _ = std::fs::create_dir_all(&task);
+        std::fs::write(
+            task.join("api_conversation_history.json"),
+            r#"[{"role":"user","content":[{"type":"text","text":"<cwd># Current Working Directory (H:////Consul) Files</cwd>"}]},{"role":"assistant","model":"claude-sonnet-5-5","content":[]}]"#,
+        )
+        .unwrap();
+        let payload = r#"{"tokensIn":500,"tokensOut":80,"cacheReads":200,"cacheWrites":100,"cost":0.0123}"#;
+        let ui = format!(
+            r#"[{{"ts":1717000000000,"type":"say","say":"api_req_started","text":{}}}]"#,
+            serde_json::to_string(payload).unwrap()
+        );
+        let file = task.join("ui_messages.json");
+        std::fs::write(&file, &ui).unwrap();
+        let recs = parse_cline(&file.to_string_lossy(), &ui);
+        assert_eq!(recs.len(), 1);
+        let r = &recs[0];
+        assert_eq!(r.platform, CLINE);
+        assert_eq!(r.model, "claude-sonnet-5-5");
+        assert_eq!(r.project, "Consul");
+        assert_eq!(r.uncached_in, 600, "tokensIn + cacheWrites");
+        assert_eq!(r.cached_in, 200);
+        assert_eq!(r.out, 80);
+        assert!((r.logged_usd - 0.0123).abs() < 1e-9);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 样本按 Aider analytics.jsonl 公开格式构造（需 --analytics-log 开启）。
+    #[test]
+    fn aider_message_send_events() {
+        let lines = [
+            r#"{"event":"cli session","properties":{"main_model":"gpt-5.6-sol"},"time":1796440000}"#,
+            r#"{"event":"message_send","properties":{"prompt_tokens":1200,"completion_tokens":340,"cost":0.02},"time":1796440100}"#,
+            r#"{"event":"message_send","properties":{"prompt_tokens":300,"completion_tokens":20,"cost":0.001,"model":"hy3"},"time":1796440200}"#,
+        ];
+        let mut model = None;
+        let recs = parse_aider("H://x//.aider//analytics.jsonl", &lines, &mut model);
+        assert_eq!(recs.len(), 2);
+        assert_eq!(recs[0].model, "gpt-5.6-sol", "取自 cli session 事件");
+        assert_eq!(recs[0].uncached_in, 1200);
+        assert_eq!(recs[0].out, 340);
+        assert_eq!(recs[1].model, "hy3", "事件自带模型优先");
+        assert_eq!(recs[0].project, "未归类");
+    }
+
+
+// ================================================================ 追加平台
+
+/// Qwen Code（阿里，Gemini CLI 分支）：`~/.qwen/projects/<编码cwd>/chats/*.jsonl`
+/// 的 ChatRecord 行带 `usageMetadata`；早期 `~/.qwen/tmp/<hash>/chats/session-*`
+/// 与 Gemini 同构，由 `parse_gemini_as` 复用。
+pub fn parse_qwen(
+    path: &str,
+    lines: &[&str],
+    st: &mut ClaudeState,
+    start_line: i64,
+) -> Vec<Record> {
+    let abs = abspath(std::path::Path::new(path));
+    let mut out = Vec::new();
+    let mut line_no = start_line - 1;
+    for line in lines {
+        line_no += 1;
+        if !line.contains("usageMetadata") {
+            continue;
+        }
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let ty = v.get("type").and_then(|x| x.as_str()).unwrap_or("");
+        let usage = v.get("usageMetadata").cloned().unwrap_or(Value::Null);
+        if !usage.is_object() {
+            continue;
+        }
+        let msg = v.get("message").cloned().unwrap_or(Value::Null);
+        let role = msg.get("role").and_then(|x| x.as_str()).unwrap_or("");
+        if ty != "assistant" && role != "model" {
+            continue;
+        }
+        let model = v
+            .get("model")
+            .or_else(|| msg.get("model"))
+            .and_then(|x| x.as_str())
+            .filter(|m| !m.is_empty())
+            .unwrap_or("qwen");
+        // Gemini 语义：promptTokenCount 含 cachedContentTokenCount，先做差
+        let prompt = as_i64(usage.get("promptTokenCount"));
+        let cached = as_i64(usage.get("cachedContentTokenCount"));
+        let candidates = as_i64(usage.get("candidatesTokenCount"));
+        let thoughts = as_i64(usage.get("thoughtsTokenCount"));
+        let tool = as_i64(usage.get("toolUsePromptTokenCount"));
+        let uncached = (prompt - cached).max(0) + tool;
+        let out_tok = candidates + thoughts;
+        if uncached == 0 && cached == 0 && out_tok == 0 {
+            continue;
+        }
+        let ts_str = v.get("timestamp").and_then(|x| x.as_str()).unwrap_or("");
+        let Some(epoch) = timeutil::parse_iso(ts_str) else {
+            continue;
+        };
+        if epoch <= 0.0 {
+            continue;
+        }
+        let date = timeutil::date_of(epoch);
+        let id = v.get("uuid").and_then(|x| x.as_str()).unwrap_or("");
+        let total = uncached + cached + out_tok;
+        let key = (
+            if id.is_empty() { format!("#{}", line_no) } else { id.to_string() },
+            model.to_string(),
+            total,
+        );
+        if !st.seen.insert(key) {
+            continue;
+        }
+        let cwd = v.get("cwd").and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let project = if cwd.is_empty() {
+            crate::discover::UNCLASSIFIED.to_string()
+        } else {
+            project_from_cwd(&cwd)
+        };
+        let ln = line_no.to_string();
+        let u = uncached.to_string();
+        let c = cached.to_string();
+        let o = out_tok.to_string();
+        let fp = sha1_hex(&[QWEN, &abs, &ln, &date, model, &project, &u, &c, &o]);
+        out.push(Record {
+            date,
+            platform: QWEN.to_string(),
+            model: model.to_string(),
+            project,
+            cwd,
+            requests: 1,
+            uncached_in: uncached,
+            cached_in: cached,
+            out: out_tok,
+            source_file: abs.clone(),
+            line_no,
+            fingerprint: fp,
+            timestamp: epoch,
+            credit: 0.0,
+            logged_usd: 0.0,
+        });
+    }
+    out
+}
+
+/// Cline（VS Code 扩展）：`tasks/<任务id>/ui_messages.json` 是 UI 事件数组，
+/// 用量在 `say == "api_req_started"` 条目的 `text` 字段里（JSON 字符串）：
+/// `{tokensIn, tokensOut, cacheReads, cacheWrites, cost}`。整份文档解析。
+pub fn parse_cline(path: &str, text: &str) -> Vec<Record> {
+    let abs = abspath(std::path::Path::new(path));
+    let mut out = Vec::new();
+    let Ok(arr) = serde_json::from_str::<Value>(text) else {
+        return out;
+    };
+    let Some(entries) = arr.as_array() else { return out };
+    let (model, project) = cline_context(path);
+    let mut seen: HashSet<i64> = HashSet::new();
+    for (i, e) in entries.iter().enumerate() {
+        if e.get("say").and_then(|x| x.as_str()) != Some("api_req_started") {
+            continue;
+        }
+        let Some(payload) = e.get("text").and_then(|x| x.as_str()) else {
+            continue;
+        };
+        let Ok(p) = serde_json::from_str::<Value>(payload) else {
+            continue;
+        };
+        let inp = as_i64(p.get("tokensIn"));
+        let cached = as_i64(p.get("cacheReads"));
+        let cache_write = as_i64(p.get("cacheWrites"));
+        let out_tok = as_i64(p.get("tokensOut"));
+        if inp == 0 && cached == 0 && out_tok == 0 && cache_write == 0 {
+            continue;
+        }
+        let ts_ms = as_f64(e.get("ts"));
+        if ts_ms <= 0.0 {
+            continue;
+        }
+        let epoch = ts_ms / 1000.0;
+        let date = timeutil::date_of(epoch);
+        let uncached = inp + cache_write;
+        let total = uncached + cached + out_tok;
+        let key = ts_ms as i64;
+        if !seen.insert(key) {
+            continue;
+        }
+        let cost = as_f64(p.get("cost"));
+        let ln = (i as i64) + 1;
+        let u = uncached.to_string();
+        let c = cached.to_string();
+        let o = out_tok.to_string();
+        let lns = ln.to_string();
+        let fp = sha1_hex(&[CLINE, &abs, &lns, &date, &model, &project, &u, &c, &o]);
+        out.push(Record {
+            date,
+            platform: CLINE.to_string(),
+            model: model.clone(),
+            project: project.clone(),
+            cwd: project.clone(),
+            requests: 1,
+            uncached_in: uncached,
+            cached_in: cached,
+            out: out_tok,
+            source_file: abs.clone(),
+            line_no: ln,
+            fingerprint: fp,
+            timestamp: epoch,
+            credit: 0.0,
+            logged_usd: cost,
+        });
+    }
+    out
+}
+
+/// Cline 的模型名与工作目录都在同任务的 `api_conversation_history.json` 里：
+/// 第一条 assistant 消息带 model，首条 user 消息里有
+/// `# Current Working Directory (<路径>) Files` 标记。
+fn cline_context(path: &str) -> (String, String) {
+    let dir = std::path::Path::new(path).parent();
+    let history = dir.map(|d| d.join("api_conversation_history.json"));
+    let unclassified = crate::discover::UNCLASSIFIED.to_string();
+    let Some(history) = history else {
+        return ("cline".into(), unclassified);
+    };
+    let Ok(text) = std::fs::read_to_string(&history) else {
+        return ("cline".into(), unclassified);
+    };
+    let Ok(arr) = serde_json::from_str::<Value>(&text) else {
+        return ("cline".into(), unclassified);
+    };
+    let mut model: Option<String> = None;
+    let mut project: Option<String> = None;
+    if let Some(msgs) = arr.as_array() {
+        for m in msgs {
+            if model.is_none() {
+                if let Some(x) = m.get("model").and_then(|x| x.as_str()) {
+                    if !x.is_empty() {
+                        model = Some(x.to_string());
+                    }
+                }
+            }
+            if project.is_none() {
+                let content = m.get("content").cloned().unwrap_or(Value::Null);
+                let first_text = match &content {
+                    Value::String(s) => Some(s.clone()),
+                    Value::Array(parts) => parts
+                        .iter()
+                        .find_map(|p| p.get("text").and_then(|x| x.as_str()).map(|s| s.to_string())),
+                    _ => None,
+                };
+                if let Some(t) = first_text {
+                    if let Some(cwd) = extract_cwd_tag(&t) {
+                        project = Some(project_from_cwd(&cwd));
+                    }
+                }
+            }
+            if model.is_some() && project.is_some() {
+                break;
+            }
+        }
+    }
+    (
+        model.unwrap_or_else(|| "cline".to_string()),
+        project.unwrap_or(unclassified),
+    )
+}
+
+/// 从 Cline 的首条 user 消息里取 `<cwd># Current Working Directory (路径) Files</cwd>`。
+fn extract_cwd_tag(text: &str) -> Option<String> {
+    let marker = "# Current Working Directory (";
+    let start = text.find(marker)? + marker.len();
+    let rest = &text[start..];
+    let end = rest.find(')')?;
+    let path = rest[..end].trim();
+    if path.is_empty() {
+        None
+    } else {
+        Some(path.to_string())
+    }
+}
+
+/// Aider：`~/.aider/analytics.jsonl`（需 `--analytics-log` 开启）里的
+/// `message_send` 事件带 `prompt_tokens` / `completion_tokens` / `cost`。
+/// 没有 cwd，项目统一记「未归类」；模型取自事件属性或最近一次 cli session 事件。
+pub fn parse_aider(path: &str, lines: &[&str], state_model: &mut Option<String>) -> Vec<Record> {
+    let abs = abspath(std::path::Path::new(path));
+    let mut out = Vec::new();
+    let mut line_no = 0i64;
+    for line in lines {
+        line_no += 1;
+        if !line.contains("message_send") && !line.contains("cli session") {
+            continue;
+        }
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let event = v.get("event").and_then(|x| x.as_str()).unwrap_or("");
+        let props = v.get("properties").cloned().unwrap_or(Value::Null);
+        if event == "cli session" {
+            if let Some(m) = props.get("main_model").and_then(|x| x.as_str()) {
+                if !m.is_empty() {
+                    *state_model = Some(m.to_string());
+                }
+            }
+            continue;
+        }
+        if event != "message_send" {
+            continue;
+        }
+        let inp = as_i64(props.get("prompt_tokens"));
+        let out_tok = as_i64(props.get("completion_tokens"));
+        if inp == 0 && out_tok == 0 {
+            continue;
+        }
+        let epoch = as_f64(v.get("time"));
+        if epoch <= 0.0 {
+            continue;
+        }
+        let model = props
+            .get("model")
+            .and_then(|x| x.as_str())
+            .filter(|m| !m.is_empty())
+            .map(|m| m.to_string())
+            .or_else(|| state_model.clone())
+            .unwrap_or_else(|| "aider".to_string());
+        let date = timeutil::date_of(epoch);
+        let project = crate::discover::UNCLASSIFIED.to_string();
+        let ln = line_no.to_string();
+        let u = inp.to_string();
+        let o = out_tok.to_string();
+        let fp = sha1_hex(&[AIDER, &abs, &ln, &date, &model, &project, &u, "0", &o]);
+        out.push(Record {
+            date,
+            platform: AIDER.to_string(),
+            model,
+            project: project.clone(),
+            cwd: project,
+            requests: 1,
+            uncached_in: inp,
+            cached_in: 0,
+            out: out_tok,
+            source_file: abs.clone(),
+            line_no,
+            fingerprint: fp,
+            timestamp: epoch,
+            credit: 0.0,
+            logged_usd: as_f64(props.get("cost")),
+        });
+    }
+    out
 }

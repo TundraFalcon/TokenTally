@@ -3,7 +3,9 @@
 //! 库格式与 Python 版一致（单文件 JSONL，首行 _meta），只存归一化记录。
 //! 增量策略：按字节偏移只读新增部分，残留半行留到下次补齐；文件被截断则重头解析。
 
-use crate::adapters::{self, ClaudeState, CodexState, GeminiState, WbState, CLAUDE, CODEX, GEMINI, WB};
+use crate::adapters::{
+    self, ClaudeState, CodexState, GeminiState, WbState, AIDER, CLAUDE, CLINE, CODEX, GEMINI, QWEN, WB,
+};
 use crate::config::{load_pricing, Config, PlatformSpec};
 use crate::discover;
 use crate::record::{self, Record, Summary};
@@ -190,6 +192,9 @@ pub struct Live {
     wb_states: HashMap<String, WbState>,
     claude_states: HashMap<String, ClaudeState>,
     gemini_states: HashMap<String, GeminiState>,
+    qwen_states: HashMap<String, ClaudeState>,
+    /// Aider 的 analytics 里模型名只在 cli session 事件出现，按文件记住上一次
+    aider_models: HashMap<String, Option<String>>,
     by_file: HashMap<String, HashSet<String>>,
     /// 上次退出时的扫描游标（path -> 偏移/行数/大小/修改时间），用于秒开
     resume: HashMap<String, (u64, i64, u64, u64)>,
@@ -259,6 +264,8 @@ impl Live {
             wb_states: HashMap::new(),
             claude_states: HashMap::new(),
             gemini_states: HashMap::new(),
+            qwen_states: HashMap::new(),
+            aider_models: HashMap::new(),
             by_file,
             records,
             duplicates: 0,
@@ -477,7 +484,7 @@ impl Live {
                 continue;
             };
             let _ = spec;
-            if platform != CODEX && platform != WB && platform != CLAUDE && platform != GEMINI {
+            if !adapters::is_known_platform(platform) {
                 continue;
             }
             for path in paths {
@@ -505,20 +512,35 @@ impl Live {
                     self.wb_states.remove(path);
                     self.claude_states.remove(path);
                     self.gemini_states.remove(path);
+                    self.qwen_states.remove(path);
+                    self.aider_models.remove(path);
                     continue;
                 }
                 if size == cursor.offset && cursor.carry.is_empty() {
                     continue;
                 }
-                // Gemini 会话是整份 JSON 文档（或首行元数据 + 逐行轮次），按字节
-                // 偏移续读只会拿到半截 JSON；内容一变就整份重解析，靠 fingerprint 去重。
-                if platform == GEMINI {
+                // 整文档型日志（Gemini 会话、Cline 任务、Qwen 早期 session.json）不能按
+                // 字节偏移续读，只会拿到半截 JSON；内容一变就整份重解析，靠 fingerprint 去重。
+                let whole_file = platform == GEMINI
+                    || platform == CLINE
+                    || (platform == QWEN && path.ends_with(".json"));
+                if whole_file {
                     let Ok(text) = fs::read_to_string(path) else { continue };
-                    let st = self
-                        .gemini_states
-                        .entry(path.clone())
-                        .or_insert_with(GeminiState::default);
-                    let parsed = adapters::parse_gemini(path, &text, st);
+                    let parsed = if platform == GEMINI {
+                        let st = self
+                            .gemini_states
+                            .entry(path.clone())
+                            .or_insert_with(GeminiState::default);
+                        adapters::parse_gemini(path, &text, st)
+                    } else if platform == QWEN {
+                        let st = self
+                            .gemini_states
+                            .entry(path.clone())
+                            .or_insert_with(GeminiState::default);
+                        adapters::parse_gemini_as(QWEN, path, &text, st)
+                    } else {
+                        adapters::parse_cline(path, &text)
+                    };
                     if let Some(cur) = self.cursors.get_mut(path) {
                         cur.offset = size;
                         cur.lines = 0;
@@ -562,6 +584,12 @@ impl Live {
                 } else if platform == CLAUDE {
                     let st = self.claude_states.entry(path.clone()).or_default();
                     adapters::parse_claude(path, &line_refs, st, start_line)
+                } else if platform == QWEN {
+                    let st = self.qwen_states.entry(path.clone()).or_default();
+                    adapters::parse_qwen(path, &line_refs, st, start_line)
+                } else if platform == AIDER {
+                    let model = self.aider_models.entry(path.clone()).or_insert(None);
+                    adapters::parse_aider(path, &line_refs, model)
                 } else {
                     let st = self
                         .wb_states
@@ -678,6 +706,7 @@ impl Live {
     }
 
     // ------------------------------------------------------------ 快照
+
 
     pub fn snapshot(&self, q: &Query) -> Value {
         let top_n = q.top.unwrap_or(self.conf.top_n);

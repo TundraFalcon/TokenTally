@@ -25,7 +25,12 @@
 - 验收：`cargo test --offline --locked` 18 项通过（新增 Claude 拆分/去重、Gemini 整文档、Gemini JSONL、扫描端到端 4 项）；端到端用例覆盖发现→解析→去重→追加增量。本机 root 无 `~/.claude`/`~/.gemini`，两个适配器在当前机器上不产生任何记录（`sources` 显示 0 文件）。
 - 已知失败（非本次改动引入）：`python -m unittest discover -s tests` 23 项中 `test_real_logs` 失败，断言总量 > 1e9 而当前实际 5.44 亿；已用「去掉 Claude/Gemini 配置」的对照实验复现同样数值，说明是真实日志被裁剪到只剩 2026-12-04~12-08 的 38 个文件所致，与适配器无关。阈值是否放宽待定。
 
-## 2026-11-24
+
+- v0.11.0 第二批平台：用户澄清「新增支持的是其他主流 agent 开发平台，包括 CLI 版本」，并指定 Qwen Code、Kimi CLI、Cline、Aider 四个候选。本机全部未安装（无 `~/.qwen`/`~/.kimi`/`~/.aider`，`%APPDATA%` 下也没有 Code/Cursor），因此仍按「已支持（测试）」接入。
+- 实现：`parse_qwen` 读 ChatRecord `usageMetadata`（prompt 含 cached 先做差、tool 计输入、thoughts 计输出），早期 `~/.qwen/tmp` 由 `parse_gemini_as` 复用；`parse_cline` 读 `ui_messages.json` 的 `api_req_started`，模型与 cwd 来自同任务 `api_conversation_history.json`；`parse_aider` 读 `~/.aider/analytics.jsonl` 的 `message_send`。扫描器新增 `is_known_platform` 白名单与 `absorb()` 之外的整文档平台分支。
+- 配置：`platforms.root` 支持 `;` 多根目录（VS Code / Insiders / Cursor 各自 globalStorage 是并列目录），`expand_home` 支持 `${APPDATA}` 占位。
+- 验收：`cargo test --offline --locked` 21 项通过（新增 Qwen / Cline / Aider 三项）。本机三个新平台均无数据，`sources` 0 文件。
+- Kimi 未接：`context.jsonl` 的 `_usage` 只有输入侧 `token_count`，输出侧在 `wire.jsonl` 且格式未核实；只记输入会把费用低估数倍，等真实样本再议。Aider 只接 analytics.jsonl，不做 `.aider.chat.history.md` 正则兜底。## 2026-11-24
 
 - v0.9.0：首次桌面启动先确保本地库可用并扫描，之后一次性弹窗展示新增条数与实际路径；默认库位于 exe 同级。设置内新增完整 `.jsonl` 路径切换与恢复默认；已有目标按 fingerprint 合并，原库及其数据保留。`GET /api/ui/load_settings` 与 `/api/data/info` 回报当前实际路径。
 - 发行：新增 `tools/package_native.ps1`，依据 Cargo 版本离线锁定构建，先验收 `--version` 和 `--selftest`，再创建仅含 exe 的版本目录与 ZIP；拒绝覆盖同版本产物，不触碰 `dist` 根目录现有数据库、设置和 WebView2 数据。
@@ -161,6 +166,14 @@
 实现上还有两个非显然点。第一，Gemini 的会话文件是整份 JSON 文档（或首行元数据 + 逐行轮次），按字节偏移续读只会拿到半截 JSON，所以它走「内容一变就整份重解析 + fingerprint 去重」；Claude 与 Codex 一样是追加型的 JSONL，可以按偏移续读。第二，续扫（resume）时只会为 Codex / WorkBuddy 回放尾部窗口重建模型上下文——Claude 每行自带 model 与 cwd，Gemini 整份自洽，如果在续扫里给它们预置游标，首次扫描会被直接跳过，表现为「装了新平台却一条记录都没有」。
 
 DeepSeek 不做适配器的理由更直接：它只有网页与 API 侧用量，本机不落盘；能接的只有账单导出或第三方客户端本地库，都属于新数据源工程。本轮只把模型单价补进 `pricing.json`，模型名一旦从其他来源进入账本就能计价。
+
+### §14 为什么 Cline 的扫描要开多根目录、Aider 只认 analytics 日志
+
+Cline 是 VS Code 扩展，数据不在 `~` 下的独立目录，而在编辑器自己的 globalStorage 里：VS Code 稳定版、Insiders、Cursor 三套并列目录，路径差异只在编辑器名。原来的 `platforms.root` 只支持一个根，为了不改配置结构，让 root 支持 `;` 分隔多根并加 `${APPDATA}` 展开——比给每个编辑器单独建平台条目更省事，也不会把「同一个 Cline」拆成三个平台。任务目录里的 `ui_messages.json` 是整份 JSON 数组，追加时整份重写，所以走整文档重解析而不是按字节偏移续读。
+
+Aider 有两条路：仓库里 `.aider.chat.history.md` 打印的 `Tokens: 12k sent, 1.2k received`，或者 `--analytics-log` 写的结构化 JSONL。前者要正则解析人类可读文本、每仓库一份、格式随版本漂移；后者是 `message_send` 事件带 `prompt_tokens/completion_tokens/cost`。本轮只接后者，明确写「未开启 analytics 就没有数据」——宁可少一个数据源，也不给一个随时会静默出错的数字。
+
+Kimi CLI 的情况相反：它有 `context.jsonl` 的 `_usage.token_count`，但只记输入侧；输出侧在 `wire.jsonl`，格式没有可靠样本。只记输入会让费用低估数倍，不如不接。
 
 ### §12 首次扫描与数据库迁移为什么要保留来源库
 

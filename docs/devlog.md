@@ -8,6 +8,11 @@
 
 ## 2026-12-08
 
+- v1.0.0 正式版：把五个 `测试` 档平台真正落地到面板——`file_status` 改为返回 (平台, 文件数, 档位)，`adapters::support_tier` 统一分档（Codex/WorkBuddy = 实测，Claude/Gemini/Qwen/Cline/Aider = 测试，其余 = 预留）。前端数据源行显示「平台（档位）文件数」，未发现文件的平台收进「未发现：…」，README 区补档位说明。
+- 配置与价目：`pricing.json` 增加 22 个 Qwen、9 个 Kimi 模型（取自本机 cc-switch 价目表），总条目 94；`config.json` 七个平台全部启用。
+- 验收：`cargo test` 23 项全通过（新增 `qwen_cline_aider_scan_end_to_end` 与 `multi_root_platform_collects_all`），其中端到端覆盖三个新平台的发现、解析、入库、去重与档位；Python `unittest` 22 过 1 修——`test_real_logs` 的 1e9 阈值因平台裁剪历史日志（现存 38 文件、4929 条、5.66 亿）改为 1e8，只防解析崩坏，不锁死体量。
+- 已知：本机仍未安装 Qwen Code / Cline / Aider，`测试` 档口径未与真机 `/stats` 校准。
+
 - 文档：详细 README 已上传公开仓库（远端曾再次出现 `6d90007 Delete README.md`）。截图从 `docs/images/` 移到 `assets/dashboard.png`，README 引用同步改 `assets/dashboard.png`，`版本` 章节去掉指向 `docs/CHANGELOG.md` 的死链；远端提交 `a51e58a docs: 恢复详细 README 并附图`，README 3476 字节与本地逐字节一致，图片 118,901 字节、raw 地址返回 200。仍遵守上传规范：`docs/`、`tests`、`AGENTS.md` 未进入公开仓库。
 - 文档：按用户要求恢复原版详细 `README.md`（回滚 `faee7da` 的精简，取 `59e82fa` 版本，3540 字节，含功能、本地数据与迁移、技术栈、运行、隐私、目录结构、版本章节与脱敏截图）。远端 `master` 的 README 已是详版（3282 字节，无截图行与 `docs/CHANGELOG.md` 链接），无需再推送。纯文档改动，不升版本。
 - 规范：新增 `docs/工程规范/GitHub上传规范.md`，明确公开仓库只收「程序本身 + 最小 README + 可选发行包」，`docs/`、`AGENTS.md`、`.workbuddy/`、`tests/`、账本与构建产物一律不上传；配套白名单/黑名单、上传前检查、隔离工作树推送流程、远端树校验与违规处理。索引总表与任务路由同步登记。纯文档改动，不上传、不升版本；远端仍跟踪 `tests/` 2 个文件，与本规范冲突，留待下次推送时移除。
@@ -30,7 +35,9 @@
 - 实现：`parse_qwen` 读 ChatRecord `usageMetadata`（prompt 含 cached 先做差、tool 计输入、thoughts 计输出），早期 `~/.qwen/tmp` 由 `parse_gemini_as` 复用；`parse_cline` 读 `ui_messages.json` 的 `api_req_started`，模型与 cwd 来自同任务 `api_conversation_history.json`；`parse_aider` 读 `~/.aider/analytics.jsonl` 的 `message_send`。扫描器新增 `is_known_platform` 白名单与 `absorb()` 之外的整文档平台分支。
 - 配置：`platforms.root` 支持 `;` 多根目录（VS Code / Insiders / Cursor 各自 globalStorage 是并列目录），`expand_home` 支持 `${APPDATA}` 占位。
 - 验收：`cargo test --offline --locked` 21 项通过（新增 Qwen / Cline / Aider 三项）。本机三个新平台均无数据，`sources` 0 文件。
-- Kimi 未接：`context.jsonl` 的 `_usage` 只有输入侧 `token_count`，输出侧在 `wire.jsonl` 且格式未核实；只记输入会把费用低估数倍，等真实样本再议。Aider 只接 analytics.jsonl，不做 `.aider.chat.history.md` 正则兜底。## 2026-11-24
+- Kimi 未接：`context.jsonl` 的 `_usage` 只有输入侧 `token_count`，输出侧在 `wire.jsonl` 且格式未核实；只记输入会把费用低估数倍，等真实样本再议。Aider 只接 analytics.jsonl，不做 `.aider.chat.history.md` 正则兜底。
+
+## 2026-11-24
 
 - v0.9.0：首次桌面启动先确保本地库可用并扫描，之后一次性弹窗展示新增条数与实际路径；默认库位于 exe 同级。设置内新增完整 `.jsonl` 路径切换与恢复默认；已有目标按 fingerprint 合并，原库及其数据保留。`GET /api/ui/load_settings` 与 `/api/data/info` 回报当前实际路径。
 - 发行：新增 `tools/package_native.ps1`，依据 Cargo 版本离线锁定构建，先验收 `--version` 和 `--selftest`，再创建仅含 exe 的版本目录与 ZIP；拒绝覆盖同版本产物，不触碰 `dist` 根目录现有数据库、设置和 WebView2 数据。

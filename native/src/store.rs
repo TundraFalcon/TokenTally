@@ -682,10 +682,15 @@ impl Live {
         self.records.keys().cloned().collect()
     }
 
-    pub fn file_status(&self) -> Vec<(String, usize)> {
+    /// 数据源状态：平台名、发现到的文件数、支持档位（实测 / 测试 / 预留）。
+    pub fn file_status(&self) -> Vec<(String, usize, &'static str)> {
         let mut out = Vec::new();
         for name in self.conf.platforms.keys() {
-            out.push((name.clone(), self.files.get(name).map(|v| v.len()).unwrap_or(0)));
+            out.push((
+                name.clone(),
+                self.files.get(name).map(|v| v.len()).unwrap_or(0),
+                adapters::support_tier(name),
+            ));
         }
         out
     }
@@ -706,7 +711,6 @@ impl Live {
     }
 
     // ------------------------------------------------------------ 快照
-
 
     pub fn snapshot(&self, q: &Query) -> Value {
         let top_n = q.top.unwrap_or(self.conf.top_n);
@@ -1116,7 +1120,7 @@ impl Live {
             "daily": daily,
             "projects": projects,
             "platforms": platforms,
-            "sources": self.file_status().iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>(),
+            "sources": self.file_status().iter().map(|(k, v, t)| json!([k, v, t])).collect::<Vec<_>>(),
         })
     }
 
@@ -1431,6 +1435,99 @@ mod tests {
         let (more, _) = live.scan();
         assert_eq!(more, 1);
         assert_eq!(live.record_count(), 3);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// 端到端：Qwen Code / Cline / Aider 三个第二批平台能被发现并入库。
+    /// 样本按公开格式构造（本机未安装），标「测试」档。
+    #[test]
+    fn qwen_cline_aider_scan_end_to_end() {
+        let dir = test_dir("platforms2");
+
+        let qwen_dir = dir.join("qwen").join("projects").join("h-TokenTally").join("chats");
+        fs::create_dir_all(&qwen_dir).unwrap();
+        let qwen_file = qwen_dir.join("sess.jsonl");
+        let qwen = concat!(
+            r#"{"uuid":"q1","timestamp":"2026-12-08T06:00:00.000Z","type":"user","cwd":"H://TokenTally","message":{"role":"user"}}"#,
+            "\n",
+            r#"{"uuid":"q2","timestamp":"2026-12-08T06:00:05.000Z","type":"assistant","cwd":"H://TokenTally","model":"qwen3-coder-plus","message":{"role":"model"},"usageMetadata":{"promptTokenCount":1200,"cachedContentTokenCount":800,"candidatesTokenCount":300,"thoughtsTokenCount":50,"toolUsePromptTokenCount":20}}"#,
+            "\n"
+        );
+        fs::write(&qwen_file, qwen).unwrap();
+
+        let cline_task = dir.join("cline").join("tasks").join("1717000000000");
+        fs::create_dir_all(&cline_task).unwrap();
+        fs::write(
+            cline_task.join("api_conversation_history.json"),
+            r##"[{"role":"user","content":[{"type":"text","text":"# Current Working Directory (H://Consul) Files"}]},{"role":"assistant","model":"claude-sonnet-5-5","content":[]}]"##,
+        )
+        .unwrap();
+        let payload = r#"{"tokensIn":500,"tokensOut":80,"cacheReads":200,"cacheWrites":100,"cost":0.0123}"#;
+        let ui = format!(
+            r#"[{{"ts":1717000000000,"type":"say","say":"api_req_started","text":{}}}]"#,
+            serde_json::to_string(payload).unwrap()
+        );
+        let cline_file = cline_task.join("ui_messages.json");
+        fs::write(&cline_file, &ui).unwrap();
+
+        let aider_dir = dir.join("aider");
+        fs::create_dir_all(&aider_dir).unwrap();
+        let aider_file = aider_dir.join("analytics.jsonl");
+        let aider = concat!(
+            r#"{"event":"cli session","properties":{"main_model":"gpt-5.6-sol"},"time":1796440000}"#,
+            "\n",
+            r#"{"event":"message_send","properties":{"prompt_tokens":1200,"completion_tokens":340,"cost":0.02},"time":1796440100}"#,
+            "\n"
+        );
+        fs::write(&aider_file, aider).unwrap();
+
+        let mut conf = Config::default();
+        let spec = |root: std::path::PathBuf, pattern: &str| PlatformSpec {
+            root: root.to_string_lossy().to_string(),
+            pattern: pattern.into(),
+            enabled: true,
+        };
+        conf.platforms.insert(QWEN.to_string(), spec(dir.join("qwen"), "*.json*"));
+        conf.platforms.insert(CLINE.to_string(), spec(dir.join("cline"), "ui_messages.json"));
+        conf.platforms.insert(AIDER.to_string(), spec(aider_dir.clone(), "analytics.jsonl"));
+
+        let db = dir.join("db.jsonl");
+        let mut live = Live::new(conf, db);
+        let (added, _) = live.scan();
+        assert_eq!(added, 3, "三个平台各一条");
+
+        let recs = live.records();
+        let q = recs.iter().find(|r| r.platform == QWEN).unwrap();
+        assert_eq!(q.project, "TokenTally");
+        assert_eq!(q.uncached_in, 420);
+        assert_eq!(q.cached_in, 800);
+        assert_eq!(q.out, 350);
+        let c = recs.iter().find(|r| r.platform == CLINE).unwrap();
+        assert_eq!(c.model, "claude-sonnet-5-5");
+        assert_eq!(c.project, "Consul");
+        assert_eq!(c.out, 80);
+        let a = recs.iter().find(|r| r.platform == AIDER).unwrap();
+        assert_eq!(a.model, "gpt-5.6-sol");
+        assert_eq!(a.uncached_in, 1200);
+
+        // 三个平台在数据源状态里各自带档位
+        let status = live.file_status();
+        let tier = |name: &str| {
+            status
+                .iter()
+                .find(|(k, _, _)| k == name)
+                .map(|(_, _, t)| *t)
+                .unwrap()
+        };
+        assert_eq!(tier(QWEN), "测试");
+        assert_eq!(tier(CLINE), "测试");
+        assert_eq!(tier(AIDER), "测试");
+
+        // 整文档型（Cline）内容变化后整份重解析但不重复入库
+        fs::write(&cline_file, &ui).unwrap();
+        let (again, _) = live.scan();
+        assert_eq!(again, 0);
 
         let _ = fs::remove_dir_all(&dir);
     }

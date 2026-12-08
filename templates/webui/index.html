@@ -361,7 +361,8 @@ body.cozy .days{padding:0 16px}
     <details class="sect" id="readmeBox">
       <summary>使用说明（README）</summary>
       <div class="readme">
-        <b>它做什么</b>：只读扫描本机 Codex / WorkBuddy 日志，把每次请求的 Token、积分与美元估算汇总到本地库；不登录、不上传、不改原始日志。
+        <b>它做什么</b>：只读扫描本机 Codex / WorkBuddy / Claude Code / Gemini CLI / Qwen Code / Cline / Aider 日志，把每次请求的 Token、积分与美元估算汇总到本地库；不登录、不上传、不改原始日志。<br>
+        <b>支持状态</b>：数据源行里每个平台后括号标注档位——「实测」为本机有真实日志并核对过总量，「测试」为按公开日志格式实现且通过单元测试但尚无真机日志，未安装的平台显示在「未发现」里。
         <ul>
           <li><b>看板</b>：统计柱、实时请求与每日趋势；可按时间 / 平台 / 项目筛选，切换 Token / $ 单位。</li>
           <li><b>工作区</b>：添加工作地址文件夹后，记录优先归入该文件夹，未命中沿用项目名；点「打开工作区子页」看独立视图。</li>
@@ -714,8 +715,14 @@ body.cozy .days{padding:0 16px}
   }
   function render(s){
     var t=s.total||{}, isUsd=s.unit==="usd";
-    $("sources").textContent="数据源："+s.sources.map(function(x){
-      return x[0]+" "+x[1]}).join(" · ")+" · 只读本地日志";
+    var srcAll=s.sources||[], srcHit=srcAll.filter(function(x){return x[1]>0}),
+        srcGap=srcAll.filter(function(x){return x[1]===0});
+    // 支持档位由后端给出：实测 = 本机有真实日志并核对过总量，测试 = 按公开格式实现且有测试
+    $("sources").textContent="数据源："+(srcHit.length?srcHit.map(function(x){
+      return x[0]+"（"+(x[2]||"预留")+"）"+x[1]}).join(" · "):"暂未发现")
+      +(srcGap.length?" · 未发现："+srcGap.map(function(x){
+        return x[0]+"（"+(x[2]||"预留")+"）"}).join("、"):"")
+      +" · 只读本地日志";
     $("tTotal").textContent=isUsd?usd(s.total_usd):fmt(t.total);
     $("tTotalN").textContent=isUsd?("Token "+fmt(t.total)+" · 积分 "+Number(s.total_credit||0).toFixed(1)):
       ("缓存 "+fmt(t.cached_in)+" · 输出 "+fmt(t.out));

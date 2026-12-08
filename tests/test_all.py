@@ -90,7 +90,10 @@ class IntegrationTest(unittest.TestCase):
         self.assertGreater(stats["WorkBuddy"]["files"], 0)
         self.assertGreater(len(records), 0)
         total = summarize(records)["total"]
-        self.assertGreater(total, 1e9)
+        # 平台会裁剪旧会话：本机 Codex + WorkBuddy 现存 38 个文件、4929 条记录、
+        # 合计 5.66 亿 token，历史累计已低于 10 亿。阈值只防解析整体崩坏
+        # （把总量算成接近 0），不锁死具体体量。
+        self.assertGreater(total, 1e8)
         for r in records:
             self.assertTrue(r.source_file)
             self.assertGreater(r.line_no, 0)

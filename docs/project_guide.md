@@ -10,7 +10,7 @@
 
 - 本地优先、只读扫描 AI 客户端日志；Codex / WorkBuddy 为已支持（实测），Claude Code / Gemini CLI / Qwen Code / Cline / Aider 为已支持（测试），其他平台（含 Kimi CLI、DeepSeek）为预留。
 - 桌面交付主线为 Rust 原生扫描、存储、HTTP 与 Wry/Tao 窗口；Python 兼容实现用于 CLI 和回归，不是发行构建路径。
-- 当前版本 v0.10.0；Rust 版本权威为 `native/Cargo.toml`，`src/version.py` 同步兼容版记录。工作树可能含未提交改动，开始任务必须复查 Git 状态。
+- 当前版本 v1.0.0；Rust 版本权威为 `native/Cargo.toml`，`src/version.py` 同步兼容版记录。工作树可能含未提交改动，开始任务必须复查 Git 状态。
 - 首次桌面启动自动扫描并弹窗告知本地数据库路径；默认在 exe 同级 `tokentally.jsonl`，设置中可更改。目标库存在时按 fingerprint 合并，原库保留。
 - Rust release 采用体积优化、LTO、单 codegen unit、panic abort 与 strip；发行脚本生成版本化目录和 ZIP，两者只含 exe。`dist` 根目录可能包含运行数据，禁止打包时清理或收集。
 - 本地库为 `tokentally.jsonl`，可备份与幂等合并；不修改平台原始日志。

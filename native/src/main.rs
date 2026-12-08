@@ -393,7 +393,10 @@ fn main() {
                 "daily": snap["daily"].as_array().map(|v| v.len()).unwrap_or(0),
                 "projects": snap["projects"],
                 "platforms": snap["platforms"],
-                "sources": sources,
+                "sources": sources
+                    .iter()
+                    .map(|(k, v, t)| json!([k, v, t]))
+                    .collect::<Vec<_>>(),
                 "error": snap["last_error"],
             }))
             .unwrap_or_default()

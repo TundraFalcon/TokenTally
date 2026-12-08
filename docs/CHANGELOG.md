@@ -1,5 +1,16 @@
 # 更新日志（TokenTally）
 
+## v1.0.0 (2026-12-08)
+
+首个正式版，把 v0.10/v0.11 的平台扩展全部落地：
+
+- **七个 agent 开发平台**：Codex、WorkBuddy、Claude Code、Gemini CLI、Qwen Code、Cline、Aider。前两个为本机实测；后五个按各平台公开日志格式实现，样本与单元测试齐备，本机未安装对应工具。
+- **支持档位落到面板**：数据源行按平台显示 `实测` / `测试` / `预留`，并列出发现到的文件数；本机没有文件的平台收进「未发现」，不虚构数据。
+- **配置扩展**：`platforms.root` 支持 `;` 分隔的多根目录与 `${APPDATA}` 环境变量占位，覆盖 VS Code / Insiders / Cursor 各自的 globalStorage。
+- **价目补齐**：新增 24 个 Claude、19 个 Gemini、9 个 DeepSeek、22 个 Qwen、9 个 Kimi 模型单价（取自本机 cc-switch 价目表，百万 token 美元）。
+- **整文档日志**：Gemini 会话、Cline 任务、Qwen 早期 session 文件按整份重解析，按 fingerprint 去重，不按字节偏移续读。
+- **未接**：Kimi CLI 的 `context.jsonl` 只记输入侧用量，输出侧在 `wire.jsonl` 且格式未核实；DeepSeek 无本地 agent 日志，只补价目。
+
 ## v0.11.0 (2026-12-08)
 
 - 新增 Qwen Code 适配器：现代落盘读 `~/.qwen/projects/<编码cwd>/chats/*.jsonl` 的 ChatRecord `usageMetadata`（prompt 含 cached 先做差，tool 计入输入，thoughts 计入输出）；早期 `~/.qwen/tmp/**/chats/session-*.json` 与 Gemini 同构，复用同一解析。

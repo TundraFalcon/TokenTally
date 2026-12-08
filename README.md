@@ -8,7 +8,19 @@
 
 ## 功能
 
-- **多平台汇总**：Codex 与 WorkBuddy 为 `已支持（实测）`；Claude Code、Gemini CLI、Qwen Code、Cline、Aider 为 `已支持（测试）`——按公开日志格式实现并有单元测试覆盖，本机无真实日志，字段口径待真机校准，有日志即自动出现。Kimi CLI 与 DeepSeek 暂无可靠本地用量源，未接适配器。
+- **七平台汇总**：按各平台本地日志接入 7 个 agent 开发平台，面板「数据源」行按平台标注档位。
+
+  | 平台 | 读取位置 | 状态 |
+  | --- | --- | --- |
+  | Codex | `~/.codex/sessions/**/rollout-*.jsonl` | 实测 |
+  | WorkBuddy | `~/.workbuddy/projects/**/*.jsonl` | 实测 |
+  | Claude Code | `~/.claude/projects/**/*.jsonl` | 测试 |
+  | Gemini CLI | `~/.gemini/tmp/**/chats/session-*.json*` | 测试 |
+  | Qwen Code | `~/.qwen/projects/**/chats/*.jsonl`、`~/.qwen/tmp/**` | 测试 |
+  | Cline | 编辑器 `globalStorage/saoudrizwan.claude-dev/tasks/*/ui_messages.json` | 测试 |
+  | Aider | `~/.aider/analytics.jsonl`（需 `--analytics-log`） | 测试 |
+
+  `实测` = 本机有真实日志并核对过总量；`测试` = 按公开日志格式实现、单元测试与端到端测试通过，但本机没有真实日志，字段口径待真机校准，一有日志即自动出现。Kimi CLI（输出侧用量未核实）与 DeepSeek（无本地 agent 日志）未接适配器，只提供价目。
 - **实时刷新**：增量读取日志末尾，新请求几秒内出现在面板上。
 - **多维聚合**：按模型、项目、平台切换口径，支持每日柱状图与日/周/月/全部范围筛选。
 - **缓存拆分**：分别统计缓存输入、未缓存输入与输出，给出缓存命中率。

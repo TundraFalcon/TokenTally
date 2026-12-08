@@ -2,9 +2,9 @@
   "currency": "USD",
   "unit": "1M tokens",
   "updated": "2026-12-08",
-  "source": "Sovyron LLM API price matrix（OpenRouter 列，2026-11-21）+ 本机 cc-switch model_pricing 表（Claude/Gemini，2026-12-08 快照）",
+  "source": "Sovyron LLM API price matrix（OpenRouter 列，2026-11-21）+ 本机 cc-switch model_pricing 表（Claude/Gemini，2026-12-08 快照，含 Qwen / Kimi）",
   "source_url": "https://sovyron.com/en-ca/matrix/",
-  "note": "按公开 API 目录价估算，非实际账单；价目矩阵未列缓存输入单价，cached_input 保守按 0 计。日志若自带 list_cost 则优先采用。未列模型费用显示 --，不参与汇总。 Claude / Gemini 单价取自本机 cc-switch 价目表（百万 token 美元），与主矩阵同属公开目录价口径。",
+  "note": "按公开 API 目录价估算，非实际账单；价目矩阵未列缓存输入单价，cached_input 保守按 0 计。日志若自带 list_cost 则优先采用。未列模型费用显示 --，不参与汇总。 Claude / Gemini 单价取自本机 cc-switch 价目表（百万 token 美元），与主矩阵同属公开目录价口径。 Qwen（22 条）与 Kimi（9 条）单价同样取自本机 cc-switch 价目表。",
   "models": {
     "deepseek-v4.1-flash": {
       "input": 0.0507,
@@ -315,6 +315,166 @@
       "input": 0.75,
       "cached_input": 0.075,
       "output": 3.75
+    },
+    "kimi-k2-thinking": {
+      "input": 0.55,
+      "cached_input": 0.1,
+      "output": 2.2
+    },
+    "kimi-k2-0905": {
+      "input": 0.55,
+      "cached_input": 0.1,
+      "output": 2.2
+    },
+    "kimi-k2-turbo": {
+      "input": 1.11,
+      "cached_input": 0.14,
+      "output": 8.06
+    },
+    "kimi-k2.5": {
+      "input": 0.6,
+      "cached_input": 0.1,
+      "output": 3.0
+    },
+    "kimi-k2.6": {
+      "input": 0.95,
+      "cached_input": 0.16,
+      "output": 4.0
+    },
+    "kimi-k2.7-code": {
+      "input": 0.95,
+      "cached_input": 0.19,
+      "output": 4.0
+    },
+    "kimi-k2.7-code-highspeed": {
+      "input": 1.9,
+      "cached_input": 0.38,
+      "output": 8.0
+    },
+    "kimi-k3": {
+      "input": 3.0,
+      "cached_input": 0.3,
+      "output": 15.0
+    },
+    "kimi-k3.1-pro": {
+      "input": 2.0,
+      "cached_input": 0.2,
+      "output": 10.0
+    },
+    "kimi-k3.1-pro-highspeed": {
+      "input": 4.0,
+      "cached_input": 0.2,
+      "output": 20.0
+    },
+    "qwen4-max": {
+      "input": 1.5,
+      "cached_input": 0.075,
+      "output": 4.5
+    },
+    "qwen3.8-max": {
+      "input": 2.0,
+      "cached_input": 0.25,
+      "output": 6.0
+    },
+    "qwen3.8-flash": {
+      "input": 0.15,
+      "cached_input": 0.016,
+      "output": 0.47
+    },
+    "qwen3.8-2.4t-a95b": {
+      "input": 2.0,
+      "cached_input": 0.25,
+      "output": 6.0
+    },
+    "qwen3.8-27b": {
+      "input": 0.5,
+      "cached_input": 0.1,
+      "output": 3.0
+    },
+    "qwen3.7-max": {
+      "input": 2.5,
+      "cached_input": 0.25,
+      "output": 7.5
+    },
+    "qwen3.7-plus": {
+      "input": 0.4,
+      "cached_input": 0.08,
+      "output": 1.6
+    },
+    "qwen3.7-flash": {
+      "input": 0.03,
+      "cached_input": 0.006,
+      "output": 0.13
+    },
+    "qwen3.6-27b": {
+      "input": 0.6,
+      "cached_input": 0.0,
+      "output": 3.6
+    },
+    "qwen3.8-omni-flash": {
+      "input": 0.15,
+      "cached_input": 0.016,
+      "output": 0.47
+    },
+    "qwen3.6-plus": {
+      "input": 0.325,
+      "cached_input": 0.065,
+      "output": 1.95
+    },
+    "qwen3.6-flash": {
+      "input": 0.1875,
+      "cached_input": 0.0375,
+      "output": 1.125
+    },
+    "qwen3.5-plus": {
+      "input": 0.26,
+      "cached_input": 0.052,
+      "output": 1.56
+    },
+    "qwen3-max": {
+      "input": 0.78,
+      "cached_input": 0.0,
+      "output": 3.9
+    },
+    "qwen3-235b-a22b": {
+      "input": 0.7,
+      "cached_input": 0.0,
+      "output": 8.4
+    },
+    "qwen3-coder-plus": {
+      "input": 0.65,
+      "cached_input": 0.13,
+      "output": 3.25
+    },
+    "qwen3-coder-480b": {
+      "input": 0.65,
+      "cached_input": 0.0,
+      "output": 3.25
+    },
+    "qwen3-coder-480b-a35b-instruct": {
+      "input": 0.65,
+      "cached_input": 0.0,
+      "output": 3.25
+    },
+    "qwen3-coder-flash": {
+      "input": 0.195,
+      "cached_input": 0.039,
+      "output": 0.975
+    },
+    "qwen3-coder-next": {
+      "input": 0.12,
+      "cached_input": 0.0,
+      "output": 0.75
+    },
+    "qwen3-32b": {
+      "input": 0.16,
+      "cached_input": 0.0,
+      "output": 0.64
+    },
+    "qwen4-35b-a3b": {
+      "input": 0.06,
+      "cached_input": 0.003,
+      "output": 0.36
     }
   }
 }

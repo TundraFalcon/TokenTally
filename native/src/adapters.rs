@@ -27,6 +27,16 @@ pub fn is_known_platform(name: &str) -> bool {
     [CODEX, WB, CLAUDE, GEMINI, QWEN, CLINE, AIDER].contains(&name)
 }
 
+/// 支持状态（工程规范 §2 H）：本机有真实日志并核对过总量的标「实测」，
+/// 按公开格式实现且有测试覆盖但无真机日志的标「测试」，其余为「预留」。
+pub fn support_tier(name: &str) -> &'static str {
+    match name {
+        CODEX | WB => "实测",
+        CLAUDE | GEMINI | QWEN | CLINE | AIDER => "测试",
+        _ => "预留",
+    }
+}
+
 #[derive(Default)]
 pub struct CodexState {
     turn_model: HashMap<String, String>,
@@ -895,7 +905,6 @@ pub fn parse_cline(path: &str, text: &str) -> Vec<Record> {
         let epoch = ts_ms / 1000.0;
         let date = timeutil::date_of(epoch);
         let uncached = inp + cache_write;
-        let total = uncached + cached + out_tok;
         let key = ts_ms as i64;
         if !seen.insert(key) {
             continue;

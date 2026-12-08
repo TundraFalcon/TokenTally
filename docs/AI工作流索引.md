@@ -31,7 +31,7 @@
 | [ADR 0001](adr/0001-文档权威分层.md) | 本次权威分层决策 | 只增不改 |
 | [归档索引](archive/README.md) | 11 份规范底稿、4 份历史报告的映射 | 新归档 |
 
-本文件维护自身路径与路由。`docs/archive/规范底稿/`、`docs/archive/reports/` 为冷归档，内部引用保留历史原样，不参加当前有效结论检索。未来正式打包记录放 `docs/reports/打包记录-vX.Y.Z.md`（当前尚无此类记录）。
+本文件维护自身路径与路由。`docs/archive/规范底稿/`、`docs/archive/reports/` 为冷归档，内部引用保留历史原样，不参加当前有效结论检索。正式打包记录放 `docs/reports/打包记录-vX.Y.Z.md`，当前已登记 [v0.9.0](reports/打包记录-v0.9.0.md)。
 
 ## 任务路由与联动
 

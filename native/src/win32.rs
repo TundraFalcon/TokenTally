@@ -18,8 +18,6 @@ const SW_RESTORE: i32 = 9;
 const SM_CXSCREEN: i32 = 0;
 const SM_CYSCREEN: i32 = 1;
 const WM_CLOSE: u32 = 0x0010;
-const WM_NCLBUTTONDOWN: u32 = 0x00A1;
-const HTCAPTION: usize = 2;
 
 #[repr(C)]
 #[derive(Default, Clone, Copy)]
@@ -38,24 +36,10 @@ extern "system" {
     fn SetLayeredWindowAttributes(hwnd: Hwnd, color: u32, alpha: u8, flags: u32) -> i32;
     fn SetWindowTextW(hwnd: Hwnd, text: *const u16) -> i32;
     fn IsZoomed(hwnd: Hwnd) -> i32;
+    fn IsIconic(hwnd: Hwnd) -> i32;
     fn ShowWindow(hwnd: Hwnd, cmd: i32) -> i32;
     fn GetSystemMetrics(index: i32) -> i32;
-    fn ReleaseCapture() -> i32;
-    fn SendMessageW(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize;
     fn PostMessageW(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> i32;
-}
-
-/// 无边框窗口的自绘标题区拖动：交回系统接管，拖动期间由 Windows 处理
-/// 光标与屏幕边缘吸附。`SendMessageW` 会阻塞到拖动结束，调用方应放到
-/// 独立线程，避免占住 HTTP 连接。
-pub fn start_drag(hwnd: Hwnd) {
-    if hwnd == 0 {
-        return;
-    }
-    unsafe {
-        ReleaseCapture();
-        SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
-    }
 }
 
 /// 无边框窗口没有系统关闭按钮，由页面上的 × 触发。
@@ -68,16 +52,12 @@ pub fn close(hwnd: Hwnd) {
     }
 }
 
-/// 无边框窗口的边缘缩放：`dir` 取 HTLEFT(10)…HTBOTTOMRIGHT(17)，
-/// 页面在窗口四边/四角按下时传入对应值，交回系统处理缩放。
-pub fn start_resize(hwnd: Hwnd, dir: usize) {
-    if hwnd == 0 || !(10..=17).contains(&dir) {
-        return;
-    }
-    unsafe {
-        ReleaseCapture();
-        SendMessageW(hwnd, WM_NCLBUTTONDOWN, dir, 0);
-    }
+pub fn is_maximized(hwnd: Hwnd) -> bool {
+    hwnd != 0 && unsafe { IsZoomed(hwnd) != 0 }
+}
+
+pub fn is_minimized(hwnd: Hwnd) -> bool {
+    hwnd != 0 && unsafe { IsIconic(hwnd) != 0 }
 }
 
 pub fn window_rect(hwnd: Hwnd) -> Option<Rect> {

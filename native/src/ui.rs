@@ -11,11 +11,15 @@ use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy};
 use tao::platform::windows::WindowExtWindows;
-use tao::window::{Window, WindowBuilder, WindowId};
+use tao::window::{ResizeDirection, Window, WindowBuilder, WindowId};
 use wry::{WebContext, WebView, WebViewBuilder};
 
 pub enum UserEvent {
     OpenWorkspace,
+    DragWindow,
+    MinimizeWindow,
+    ToggleMaximizeWindow,
+    ResizeWindow(ResizeDirection),
 }
 
 pub type Proxy = EventLoopProxy<UserEvent>;
@@ -74,10 +78,10 @@ pub fn run(
         .with_title(title)
         .with_inner_size(LogicalSize::new(width as f64, height as f64))
         .with_min_inner_size(LogicalSize::new(300.0, 380.0))
-        // 无系统边框：标题区由页面自绘并调 win32::start_drag 拖动，
-        // 最小化按需求关闭，关闭按钮改由页面上的 × 触发。
+        // 无系统边框：标题栏按钮与拖动区由页面自绘，但窗口动作交给 Tao 主事件循环。
         .with_decorations(false)
-        .with_minimizable(false)
+        .with_minimizable(true)
+        .with_maximizable(true)
         .build(&event_loop)
         .map_err(|e| format!("创建窗口失败：{}", e))?;
     let main_id = window.id();
@@ -99,6 +103,16 @@ pub fn run(
     event_loop.run(move |event, el, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
+            Event::UserEvent(UserEvent::DragWindow) => {
+                let _ = window.drag_window();
+            }
+            Event::UserEvent(UserEvent::MinimizeWindow) => window.set_minimized(true),
+            Event::UserEvent(UserEvent::ToggleMaximizeWindow) => {
+                window.set_maximized(!window.is_maximized());
+            }
+            Event::UserEvent(UserEvent::ResizeWindow(direction)) => {
+                let _ = window.drag_resize_window(direction);
+            }
             Event::UserEvent(UserEvent::OpenWorkspace) => {
                 if child.is_some() {
                     return;

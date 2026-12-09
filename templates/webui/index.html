@@ -31,13 +31,16 @@ body{margin:0;background:var(--bg);color:var(--fg);
 .bar{display:flex;align-items:center;justify-content:space-between;gap:10px;
   padding:7px 0 9px;border-bottom:1px solid var(--line);flex-wrap:wrap}
 .barRight{display:flex;align-items:center;gap:8px;margin-left:auto}
-/* 无边框桌面窗口：顶栏自绘为拖动区，× 关闭。浏览器里两者都不显示。 */
+/* 无边框桌面窗口：顶栏自绘控制区，按钮外的标题区可拖动。 */
 body.oswin .bar{cursor:default}
-#winClose{display:none}
-body.oswin #winClose{display:block}
-#winClose{background:transparent;border:0;color:var(--dim);font-size:15px;line-height:1;
-  width:24px;height:24px;border-radius:6px;cursor:pointer;font-family:inherit;flex:none}
-#winClose:hover{background:rgba(128,128,128,.18);color:var(--fg)}
+.windowControls{display:none;align-items:center;gap:3px;margin-left:4px}
+body.oswin .windowControls{display:flex}
+.windowControl{display:grid;place-items:center;background:transparent;border:0;color:var(--dim);
+  font-size:14px;line-height:1;width:28px;height:26px;border-radius:6px;cursor:pointer;
+  font-family:inherit;flex:none;padding:0}
+.windowControl:hover{background:rgba(128,128,128,.18);color:var(--fg)}
+.windowControl.close:hover{background:#dc2626;color:#fff}
+.windowControl.max{font-size:12px}
 .brand{font-weight:700;letter-spacing:.02em;font-size:15px}
 .sub{color:var(--dim);font-size:11.5px;margin-top:2px}
 .status{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--dim);
@@ -200,6 +203,7 @@ body.compact #compactWin{display:flex;flex-direction:column}
   font-size:11px;min-width:0}
 #compactMeta{font-weight:400;color:var(--dim);font-variant-numeric:tabular-nums}
 #compactHead button{padding:2px 6px;font-size:10px;border-radius:6px;flex:none}
+#compactHead .windowControl{width:25px;height:23px;font-size:13px;padding:0}
 .cheadBtns{display:flex;gap:4px;flex:none}
 .cpanel{display:flex;align-items:center;gap:6px;padding:0 9px 7px;flex:none;
   font-size:10.5px;color:var(--dim)}
@@ -353,7 +357,11 @@ body.cozy .days{padding:0 16px}
     </div>
     <div class="barRight">
       <div class="status"><span class="dot" id="dot"></span><span id="heartbeat">连接中…</span></div>
-      <button id="winClose" type="button" title="关闭" aria-label="关闭">×</button>
+      <span class="windowControls" aria-label="窗口控制">
+        <button class="windowControl" id="winMin" type="button" title="最小化" aria-label="最小化">−</button>
+        <button class="windowControl max" id="winMax" type="button" title="最大化或还原" aria-label="最大化或还原">□</button>
+        <button class="windowControl close" id="winClose" type="button" title="关闭" aria-label="关闭">×</button>
+      </span>
     </div>
   </div>
 
@@ -525,7 +533,8 @@ body.cozy .days{padding:0 16px}
       <span class="cheadBtns">
         <button id="compactSettings" type="button" title="背景不透明度" aria-label="背景不透明度">⚙</button>
         <button id="compactBack" type="button">返回</button>
-        <button id="compactClose" type="button" title="关闭" aria-label="关闭">×</button>
+        <button class="windowControl" id="compactMinimize" type="button" title="最小化" aria-label="最小化">−</button>
+        <button class="windowControl close" id="compactClose" type="button" title="关闭" aria-label="关闭">×</button>
       </span></div>
     <div class="ctabs" id="compactTabs">
       <button data-v="bars" type="button" class="on">统计图</button>
@@ -1375,19 +1384,40 @@ body.cozy .days{padding:0 16px}
   }
   $("compactOpen").addEventListener("click",function(){setCompact(true)});
   $("compactBack").addEventListener("click",function(){setCompact(false)});
-  // 无边框窗口：顶栏拖动、× 关闭、四边/四角交给系统缩放。浏览器里不介入。
+  // 无边框窗口：标题区由 Tao 主事件循环拖动，系统缩放由 Win32 接管，常用窗口操作自绘。
   function initWindowChrome(){
     if(!document.body.classList.contains("oswin"))return;
     var drag=document.querySelector(".bar");
     if(drag)drag.addEventListener("pointerdown",function(e){
       if(e.button!==0)return;
       if(e.target.closest("button,a,input,select,label"))return;
-      fetch("/api/ui/drag",{method:"POST",body:"{}"});
+      fetch("/api/ui/drag",{method:"POST",body:"{}"}).catch(function(){});
     });
     ["winClose","compactClose"].forEach(function(id){
       var b=$(id);
-      if(b)b.addEventListener("click",function(){fetch("/api/ui/close",{method:"POST",body:"{}"})});
+      if(b)b.addEventListener("click",function(){fetch("/api/ui/close",{method:"POST",body:"{}"}).catch(function(){});});
     });
+    ["winMin","compactMinimize"].forEach(function(id){
+      var b=$(id);
+      if(b)b.addEventListener("click",function(){fetch("/api/ui/minimize",{method:"POST",body:"{}"}).catch(function(){});});
+    });
+    var maximize=$("winMax");
+    function syncMaximizeButton(){
+      if(!maximize)return;
+      fetch("/api/ui/window_state").then(function(r){return r.json()}).then(function(s){
+        var restore=!!(s&&s.maximized);
+        maximize.textContent=restore?"❐":"□";
+        maximize.title=restore?"还原":"最大化";
+        maximize.setAttribute("aria-label",restore?"还原":"最大化");
+      }).catch(function(){});
+    }
+    if(maximize)maximize.addEventListener("click",function(){
+      fetch("/api/ui/toggle_maximize",{method:"POST",body:"{}"}).then(function(){
+        window.setTimeout(syncMaximizeButton,100);
+      }).catch(function(){});
+    });
+    syncMaximizeButton();
+    window.addEventListener("focus",syncMaximizeButton);
     // 边缘 5px 内按下即交回系统缩放，保持无边框窗口仍可拉伸。
     document.addEventListener("pointerdown",function(e){
       if(e.button!==0)return;

@@ -14,6 +14,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use tao::window::ResizeDirection;
 
 /// 导入的 JSONL 经过 JSON 转义会膨胀，给到 64MB；本地服务只监听 127.0.0.1。
 const MAX_BODY: usize = 64 << 20;
@@ -729,19 +730,47 @@ fn handle(shared: &Arc<Shared>, proxy: &Proxy, req: &Request, stream: &mut TcpSt
             let ok = win32::set_alpha(hwnd, v);
             respond_json(stream, 200, &json!({"ok": ok, "alpha": v}));
         }
-        // 无边框窗口：页面标题区拖动、四边缩放、× 关闭都由这三个接口驱动。
-        // 拖动与缩放会阻塞到鼠标抬起，放到独立线程，不占用当前连接。
+        // 拖动与缩放经 Tao 主事件循环执行，不在 HTTP 工作线程上操作主窗口。
         ("POST", "/api/ui/drag") | ("GET", "/api/ui/drag") => {
+            let sent = proxy.send_event(UserEvent::DragWindow).is_ok();
+            respond_json(stream, if sent { 200 } else { 503 }, &json!({"ok": sent}));
+        }
+        ("POST", "/api/ui/minimize") | ("GET", "/api/ui/minimize") => {
+            let sent = proxy.send_event(UserEvent::MinimizeWindow).is_ok();
+            respond_json(stream, if sent { 200 } else { 503 }, &json!({"ok": sent}));
+        }
+        ("POST", "/api/ui/toggle_maximize") | ("GET", "/api/ui/toggle_maximize") => {
+            let sent = proxy.send_event(UserEvent::ToggleMaximizeWindow).is_ok();
+            respond_json(stream, if sent { 200 } else { 503 }, &json!({"ok": sent}));
+        }
+        ("GET", "/api/ui/window_state") => {
             let hwnd = *shared.hwnd.lock().unwrap();
-            std::thread::spawn(move || win32::start_drag(hwnd));
-            respond_json(stream, 200, &json!({"ok": true}));
+            respond_json(
+                stream,
+                200,
+                &json!({
+                    "maximized": win32::is_maximized(hwnd),
+                    "minimized": win32::is_minimized(hwnd),
+                    "compact": *shared.compact.lock().unwrap(),
+                }),
+            );
         }
         ("POST", "/api/ui/resize") | ("GET", "/api/ui/resize") => {
             let q = query_map(&req.query);
             let dir = q.get("d").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
-            let hwnd = *shared.hwnd.lock().unwrap();
-            std::thread::spawn(move || win32::start_resize(hwnd, dir));
-            respond_json(stream, 200, &json!({"ok": true, "dir": dir}));
+            let direction = match dir {
+                10 => Some(ResizeDirection::West),
+                11 => Some(ResizeDirection::East),
+                12 => Some(ResizeDirection::North),
+                13 => Some(ResizeDirection::NorthWest),
+                14 => Some(ResizeDirection::NorthEast),
+                15 => Some(ResizeDirection::South),
+                16 => Some(ResizeDirection::SouthWest),
+                17 => Some(ResizeDirection::SouthEast),
+                _ => None,
+            };
+            let sent = direction.map(|d| proxy.send_event(UserEvent::ResizeWindow(d)).is_ok()).unwrap_or(false);
+            respond_json(stream, if sent { 200 } else { 400 }, &json!({"ok": sent, "dir": dir}));
         }
         ("POST", "/api/ui/close") | ("GET", "/api/ui/close") => {
             let hwnd = *shared.hwnd.lock().unwrap();

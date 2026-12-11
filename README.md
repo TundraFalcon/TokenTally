@@ -4,7 +4,7 @@
 
 ![TokenTally 用量面板](assets/dashboard.png)
 
-> 截图使用脱敏的演示数据，不代表任何真实账户用量。
+> 截图为 v1.2.8 面板，使用脱敏的演示数据，不代表任何真实账户用量；底部「用量热力图」固定展示最近一整年的按日 Token 用量。
 
 ## 功能
 
@@ -27,11 +27,12 @@
 - **用量热力图**：固定展示最近一整年（365/366 天），7 行周一起按天着色，同色系五档，悬停查看当日明细；跟随平台、项目与有效口径筛选，不被上方日/周/月范围裁剪。
 - **多维聚合**：按模型、项目、平台切换口径，支持每日柱状图与日/周/月/全部范围筛选。
 - **缓存拆分**：分别统计缓存输入、未缓存输入与输出，给出缓存命中率。
-- **费用估算**：按 `pricing.json` 的公开目录价折算美元；日志自带真实成本时优先采用。
+- **费用估算**：按 `pricing.json` 的公开目录价折算美元；日志自带真实成本时优先采用。可选 USD/CNY，按每条记录的日期取 ECB 参考汇率逐日换算，不用新汇率重算历史费用。
 - **本地账本**：归一化记录落到单个 `tokentally.jsonl`，可备份、转移、跨设备合并。
 - **数据管理**：设置内提供片段导出、合并导入、二次确认清库与存档目录。
 - **工作区分类**：按用户指定的工作文件夹优先归类，未命中回退为项目名。
-- **桌面窗口**：Rust 原生无边框窗口内嵌 WebUI，顶栏自绘拖动区与最小化/最大化/关闭控件，四边四角可拉伸；支持紧凑窗与整窗半透明，页面不可见时轮询间隔自动放宽。
+- **桌面窗口**：Rust 原生无边框窗口内嵌 WebUI，主界面右上角固定显示最小化/最大化/关闭控件，四边四角可拉伸；主窗默认不透明，透明度与精简窗独立调节。精简窗保留统计图与实时统计，统计图可按模型/项目/平台分组并稳定配色，拖动或缩放后自动吸附到显示器工作区边缘并平滑过渡；页面不可见时轮询间隔自动放宽。
+- **本地背景图**：设置中可为桌面主界面或精简窗上传、清除本地背景图片，无需联网。
 
 ## 本地数据与迁移
 
@@ -44,7 +45,7 @@
 ## 技术栈
 
 - 桌面交付主线：Rust + Wry/Tao + Windows WebView2，入口 `native/src/main.rs`。
-- Python 兼容实现：保留用于 CLI 与回归测试，不是当前发行构建路径。
+- Python 兼容实现：保留作旧版浏览器面板与回归对照；发行包及下方 CLI 命令均由 Rust EXE 提供，不需要安装 Python。
 - 前端为单文件 `templates/webui/index.html`，无外部资源、无遥测。
 
 ## 运行
@@ -57,14 +58,29 @@ launch_latest.bat
 launch_latest.bat --check
 ```
 
-```bash
-# Python 兼容版（浏览器面板）
+Rust EXE 同时提供原生面板与命令行：
+
+```bat
+TokenTally.exe scan --range all --by model --top 12
+TokenTally.exe scan --range week --by project --database "D:\TokenTallyData\usage.jsonl"
+TokenTally.exe dbinfo
+TokenTally.exe merge "D:\backup\tokentally.jsonl" --database "D:\merged\usage.jsonl"
+TokenTally.exe web --no-browser --port 8765 --interval 5
+```
+
+旧 Python 浏览器面板仍可选用（需自行安装 Python，不属于发行运行路径）：
+
+```bat
 python app.py
+```
 
-# Rust 单元测试
+Rust 回归测试：
+```bat
 cargo test --manifest-path native/Cargo.toml --offline --locked
+```
 
-# 打包发行版（仅含 exe）
+打包发行版（仅含 exe）：
+```powershell
 pwsh -File tools/package_native.ps1
 ```
 
@@ -86,4 +102,4 @@ pwsh -File tools/package_native.ps1
 
 ## 版本
 
-当前版本 v1.2.1。
+源码当前版本 v1.2.8；最新可下载发行包为 v1.2.6（见 Releases）。本文描述源码当前功能，v1.2.7 的原生 CLI 与 v1.2.8 的 USD/CNY 逐日换算、本地背景图、精简窗分组尚未进入 v1.2.6 发行包。
